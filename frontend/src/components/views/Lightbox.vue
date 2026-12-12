@@ -992,6 +992,21 @@
             <template v-if="!isReadOnly">
               <div class="ctx-sep" role="separator" />
               <button
+                v-if="filmstripMenuView.unratedShown"
+                class="ctx-item ctx-item--danger"
+                role="menuitem"
+                type="button"
+                data-verb="delete-unrated"
+                @click="deleteUnratedFromFilmstripMenu"
+              >
+                <Tooltip
+                  text="Delete every picture in this stack with no stars and no heart"
+                  activator="parent"
+                />
+                <v-icon class="ctx-icon">mdi-star-off-outline</v-icon>
+                Delete unrated
+              </button>
+              <button
                 class="ctx-item ctx-item--danger"
                 role="menuitem"
                 type="button"
@@ -5933,6 +5948,10 @@ const filmstripMenuView = computed(() => {
     // The server merges a shut stack whole, so count its members too.
     stackLabel: doomed > 1 ? `Stack ${doomedPictures}` : "Stack",
     stackReason: filmstripStackReasonFor(menu.ids),
+    // "Delete unrated" only makes sense on a picture of a stack: it prunes
+    // that stack's members carrying no stars and no heart. A loose picture
+    // is not offered it.
+    unratedShown: menu.stackId != null,
     deleteLabel: props.inScrapheap
       ? `Delete ${many ? `${pictures} ` : ""}forever…`
       : doomed > 1
@@ -5951,6 +5970,9 @@ function onFilmstripContextMenu(item, event) {
     invoker: event.currentTarget,
     ids: picked ? [...filmstripPicks.value] : [id],
     picked,
+    // The stack the thumb it was opened on belongs to, if any: what
+    // "Delete unrated" prunes, and the only reason that row is offered.
+    stackId: getPictureStackId(item),
   };
   nextTick(() => {
     const el = filmstripMenuRef.value;
@@ -6205,6 +6227,49 @@ function deleteFromFilmstripMenu() {
   // The thumb it was opened on may be about to go.
   lightboxCanvasRef.value?.focus?.();
   if (ids.length) emit("delete-picture", null, { ids });
+}
+
+// "Delete unrated" on a stacked thumb: the stack's members carrying no stars
+// and no heart go, through the grid's own delete path (the Scrapheap, or the
+// Delete-forever confirm there). The server reads the whole stack: a shut
+// stack holds only its cover here, and a rating or heart may have moved since
+// the snapshot froze. `exactIds` keeps the delete to those members - the
+// grid's own path would otherwise take a shut stack's every member.
+async function deleteUnratedFromFilmstripMenu() {
+  const menu = filmstripMenu.value;
+  filmstripMenu.value = null;
+  if (!menu || isReadOnly.value) return;
+  // The thumb it was opened on may be about to go.
+  lightboxCanvasRef.value?.focus?.();
+  const stackId = menu.stackId;
+  if (!stackId) return;
+  let members;
+  try {
+    members = await listStackPictures(stackId);
+  } catch (err) {
+    console.error(
+      `Failed to read stack ${stackId} for Delete unrated`,
+      err,
+    );
+    noticeStore.error(
+      `Couldn't read that stack. ${errorDetail(err) || "Try again."}`,
+      { key: "filmstrip-delete-unrated" },
+    );
+    return;
+  }
+  const unrated = (members ?? []).filter(
+    (member) => !(Number(member?.score) > 0) && !member?.favourite,
+  );
+  if (!unrated.length) {
+    noticeStore.info("Every picture in that stack is rated or favourited.", {
+      key: "filmstrip-delete-unrated",
+    });
+    return;
+  }
+  emit("delete-picture", null, {
+    ids: unrated.map((member) => member.id),
+    exactIds: true,
+  });
 }
 
 // The stage resizes with the window and when the rail opens or shuts beside

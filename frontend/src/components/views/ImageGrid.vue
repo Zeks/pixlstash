@@ -4350,6 +4350,9 @@ function showLibraryMoveNotice(library, counts) {
 // worded by `buildLibraryMoveMessage` instead of the delete's own notice.
 // `expandedStacks` adds stacks the lightbox opened, so deleting one of their
 // members takes that member, not the whole stack.
+// `exactIds` deletes exactly `idsOverride` and nothing more: a shut stack's
+// other members stay, where the path above would take the whole stack (the
+// filmstrip's "Delete unrated" keeps the rated and favourited ones).
 // Resolves to the ids the server removed ([] when none did); the Scrapheap's
 // purge only opens its confirm here and resolves to [].
 async function deleteSelected(
@@ -4357,6 +4360,7 @@ async function deleteSelected(
   moveTo = null,
   expandedStacks = null,
   lightboxDelete = null,
+  exactIds = false,
 ) {
   const scoped = Array.isArray(idsOverride) && idsOverride.length > 0;
   const baseIds = scoped ? idsOverride : selectedImageIds.value;
@@ -4385,10 +4389,12 @@ async function deleteSelected(
       const stackId = getPictureStackId(img);
       if (
         !stackId ||
+        exactIds ||
         expandedStackIds.value.has(stackId) ||
         expandedStacks?.has(stackId)
       ) {
-        // No stack, or stack is expanded: delete only this picture.
+        // No stack, or the stack is expanded, or the delete is exact: only
+        // this picture goes.
         resolved.add(id);
         if (stackId && getStackPositionValue(img) === 0) {
           // Deleting the leader of an expanded stack: a refetch is needed so the
@@ -9047,6 +9053,16 @@ function openLightboxSegmentDialog() {
 const pendingLightboxDeletes = new Set();
 let lightboxDeleteTail = Promise.resolve();
 
+/**
+ * Delete the picture on screen and move on to the next one (#2346). The tile
+ * behind leaves the grid the same way a grid delete's does, and the lightbox's
+ * receipt carries the Undo.
+ * @param {Object} [img] - the picture; the context menu's by default.
+ * @param {{repeat?: boolean, ids?: Array, exactIds?: boolean}} [options] -
+ *   `repeat` from a key held down; `ids` in place of `img`, the filmstrip
+ *   menu's picks; `exactIds` deletes exactly those ids, never widening to a
+ *   shut stack's every member (the filmstrip's "Delete unrated").
+ */
 async function handleLightboxDelete(img = lightboxCtxImage.value, options) {
   const requested = options?.ids ?? (img?.id == null ? [] : [img.id]);
   if (!requested.length) return;
@@ -9089,6 +9105,7 @@ async function handleLightboxDelete(img = lightboxCtxImage.value, options) {
       null,
       lightboxRef.value?.expandedStackIds?.(),
       gesture,
+      options?.exactIds === true,
     );
     if (!gesture.cancelled && removed.length) {
       leaveDeletedLightboxPictures(removed);
