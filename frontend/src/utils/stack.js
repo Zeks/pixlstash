@@ -82,13 +82,26 @@ export function selectNewestStackMember(members) {
 
 export function buildStackLeaderMap(images) {
   const leaders = new Map();
+  const bestPos = new Map();
   for (const img of images) {
     const stackId = getPictureStackId(img);
     if (!stackId || img?.id == null) continue;
-    // Preserve backend ordering by taking the first stack member encountered
-    // in the incoming list as the collapsed leader.
+    const pos = getStackPositionValue(img);
     if (!leaders.has(stackId)) {
       leaders.set(stackId, String(img.id));
+      bestPos.set(stackId, pos);
+      continue;
+    }
+    // A stack's collapsed tile is its cover: the member the server ranked first
+    // (the lowest stack_position). Pick that member explicitly rather than
+    // whichever one the grid's sort happens to place first, so a just-folded
+    // stack already wears its final cover and the refetch that confirms it has
+    // no image left to swap - the fold and the cover land in one step. Members
+    // without a position keep the first-seen tie-break.
+    const cur = bestPos.get(stackId);
+    if (pos !== null && (cur === null || cur === undefined || pos < cur)) {
+      leaders.set(stackId, String(img.id));
+      bestPos.set(stackId, pos);
     }
   }
   return leaders;

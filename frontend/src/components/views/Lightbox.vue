@@ -452,12 +452,11 @@
                 </template>
               </template>
               <!-- A box is drawn while the reader asks about what it outlines
-                   (a face crop or a detected tag pointed at in Info), every
-                   box while Shift is held, the detection boxes while the
-                   Segmentation boxes toggle is pressed, the face boxes while
-                   one is being drawn, and a face's box for as long as its crop
-                   is clicked on. Out of the way while a selection is being
-                   painted. -->
+                   (a face crop or a detected tag pointed at in Info), the
+                   detection boxes while the Segmentation boxes toggle is
+                   pressed, the face boxes while one is being drawn, and a
+                   face's box for as long as its crop is clicked on. Out of the
+                   way while a selection is being painted. -->
               <!-- Detail face's pick mode: every face, the picked one ringed. -->
               <template v-if="lightboxReady && facePick.state.active">
                 <button
@@ -483,15 +482,7 @@
               </template>
               <template v-if="lightboxReady && !paintActive">
                 <div
-                  v-if="
-                    boxesAll && !faceBboxes.length && !detectionBboxes.length
-                  "
-                  class="face-bbox-empty"
-                >
-                  No faces or objects found
-                </div>
-                <div
-                  v-else-if="showDetections && !detectionBboxes.length"
+                  v-if="showDetections && !detectionBboxes.length"
                   class="face-bbox-empty"
                 >
                   No objects found
@@ -499,7 +490,6 @@
                 <div
                   v-for="(face, idx) in faceBboxes"
                   v-show="
-                    boxesAll ||
                     drawMode ||
                     hoveredFaceIdx === idx ||
                     pinnedFaceIdxs.has(idx)
@@ -518,7 +508,6 @@
                 <div
                   v-for="(det, idx) in detectionBboxes"
                   v-show="
-                    boxesAll ||
                     showDetections ||
                     detectionMatchesTag(det, hoveredTagLabel)
                   "
@@ -1924,8 +1913,10 @@ const isPanning = ref(false);
 const lastPointer = ref({ x: 0, y: 0 });
 const lightboxExpandedStackIds = ref(new Set());
 // Stacks unfolded on the reader's behalf, to show a member reached without
-// opening its stack (the stack chip's arrows, a member opened directly). They
-// stay folded as far as ← and → go, and fold again once the reader leaves.
+// opening its stack (the stack chip's arrows, a member opened directly) and,
+// since the picture's stack unfolds on open, the opened stack itself. They
+// stay unfolded as far as ← and → go within the stack, and fold again once
+// the reader leaves.
 const lightboxAutoExpandedStackIds = new Set();
 const lightboxExpandedStackMembers = ref(new Map());
 const lightboxExpandedStackLoading = ref(new Set());
@@ -2604,6 +2595,19 @@ function unfoldStackForReader(stackId) {
   ]);
 }
 
+/** The picture the lightbox was opened on brings its own stack unfolded: the
+ * filmstrip shows the run member by member, so a stack cover double-clicked
+ * in the grid arrives unwrapped instead of as one folded tile. This runs on
+ * the open only - a reader who later folds the stack keeps that choice, and
+ * the auto-fold watcher folds it again once they leave the stack. */
+function unfoldStackOfOpenedPicture() {
+  const stackId = getPictureStackId(image.value);
+  if (!stackId) return;
+  if ((getLightboxStackCount(image.value) || 0) <= 1) return;
+  unfoldStackForReader(stackId);
+  void ensureLightboxStackMembersLoaded(stackId, image.value);
+}
+
 // Leaving a stack unfolded on the reader's behalf folds it again, so the next
 // ← or → into it lands on its cover.
 watch(
@@ -3024,8 +3028,9 @@ async function moveStackMember(pictureId, where) {
     await setStackOrder(stackId, nextIds.map(Number));
     emit("lightbox-change", {
       imageId: pictureId,
-      fields: { stack: true },
+      fields: { stack: true, stackOrder: true },
       stackId,
+      orderedIds: nextIds.map((id) => String(id)),
     });
   } catch (err) {
     console.error(`Failed to save the order of stack ${stackId}`, err);
@@ -3047,6 +3052,7 @@ watch(
   () => initialImageId.value,
   (newId) => {
     setLightboxImageById(newId);
+    unfoldStackOfOpenedPicture();
     void ensureLightboxFilmstripForImage();
   },
   { immediate: true },
@@ -3519,12 +3525,6 @@ function handleKeydown(e) {
   ) {
     e.preventDefault();
     void editPanelRef.value.submit();
-    return;
-  }
-
-  // Shift held draws every box; a capital typed into a field does not.
-  if (e.key === "Shift") {
-    if (!isTypingTarget(e.target)) shiftHeld.value = true;
     return;
   }
 
@@ -4571,10 +4571,9 @@ const filmstripCanvasWindow = computed(() => filmstripCanvasData.value.items);
 // A box is drawn while the reader asks about what it outlines. Pointing at a
 // face crop in Info draws that face's box, and clicking the crop keeps it on
 // until clicked again or the picture changes; pointing at a tag the object
-// detector found draws its box; holding Shift draws every box. The one global
-// switch is the toolbar's Segmentation boxes, which keeps the detection boxes
-// on. Pointing at a face on the picture rings its crop in Info.
-const shiftHeld = ref(false);
+// detector found draws its box. The one global switch is the toolbar's
+// Segmentation boxes, which keeps the detection boxes on. Pointing at a face
+// on the picture rings its crop in Info.
 const hoveredFaceIdx = ref(null);
 const pinnedFaceIdxs = ref(new Set());
 const pictureFaceIdx = ref(null);
@@ -4593,9 +4592,6 @@ function drawFaceFromPanel() {
   namingFaces.value = false;
   beginDrawMode("face");
 }
-// Shift means "add" to the selection tools, so boxes stand down while they
-// are out, as the face boxes always did.
-const boxesAll = computed(() => shiftHeld.value && !paintActive.value);
 // The toolbar's Segmentation boxes toggle: every detection box, left on.
 const showDetections = ref(false);
 
@@ -4676,14 +4672,6 @@ watch(
     pinnedFaceIdxs.value = new Set();
   },
 );
-
-function onShiftKeyup(event) {
-  if (event.key === "Shift") shiftHeld.value = false;
-}
-
-function releaseShift() {
-  shiftHeld.value = false;
-}
 
 const drawMode = ref(null);
 const drawState = ref({
@@ -5737,8 +5725,6 @@ onMounted(() => {
   updateViewportMetrics();
   window.addEventListener("resize", updateViewportMetrics);
   window.addEventListener("keydown", handleKeydown);
-  window.addEventListener("keyup", onShiftKeyup);
-  window.addEventListener("blur", releaseShift);
   document.addEventListener("fullscreenchange", onFullscreenChange);
   document.addEventListener("keydown", onCreatePersonKeydownCapture, true);
   window.addEventListener("pointerdown", handleLightboxPointerDown, true);
@@ -5755,8 +5741,6 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener("resize", updateViewportMetrics);
   window.removeEventListener("keydown", handleKeydown);
-  window.removeEventListener("keyup", onShiftKeyup);
-  window.removeEventListener("blur", releaseShift);
   document.removeEventListener("fullscreenchange", onFullscreenChange);
   leaveFullscreen();
   document.documentElement.classList.remove(FULLSCREEN_CLASS);

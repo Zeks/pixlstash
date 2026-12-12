@@ -1250,7 +1250,12 @@ export function useStackOrdering(
       const stack = await createStack(sortedIds);
       clearSelection();
       await foldNewStacksLocally([stack]);
-      refetchAfterStackWrite();
+      // The local fold already shows the stack accurately - it uses the server's
+      // own cover-ordered response - so the full-grid confirmation refetch is
+      // redundant here, and on a large library it costs a few seconds of busy
+      // cursor. Only refetch when folding is off, since then the fold did nothing
+      // and the refetch is the only way the stack reaches the grid.
+      if (!loadFoldsStacks.value) refetchAfterStackWrite();
     } catch (e) {
       console.error("Failed to create stack from selection:", e);
     }
@@ -1489,7 +1494,9 @@ export function useStackOrdering(
       }
       clearSelection();
       await foldNewStacksLocally(stacks);
-      refetchAfterStackWrite();
+      // See createStackFromSelection: the local fold is the accurate view, so
+      // the confirmation refetch is skipped unless folding is off.
+      if (!loadFoldsStacks.value) refetchAfterStackWrite();
     } catch (e) {
       console.error("Failed to create stacks from groups:", e);
     }
@@ -1590,6 +1597,7 @@ export function useStackOrdering(
     // Make cover / Move earlier / Move later
     getOpenStackPlace,
     moveStackMember,
+    applyStackOrderLocal,
     // Stack CRUD
     createStackFromSelection,
     dissolveSelectedStacks,

@@ -1014,10 +1014,6 @@
                    hover-only: how many pictures a tile stands for is a fact
                    about the tile, and hiding it until hover is what made stacks
                    invisible while browsing. -->
-              <StackEdgeTicks
-                v-if="shouldShowStackBadge(img) && stackDeckEdgesFit"
-                :count="getStackBadgeCount(img)"
-              />
               <!-- Once a stack is expanded its members look like any other
                    picture, so the one that the collapsed tile stands for has to
                    say so. Without this, expanding a stack loses the answer to
@@ -1451,7 +1447,6 @@ import StarRatingOverlay from "../widgets/StarRatingOverlay.vue";
 import StackBadge from "../widgets/StackBadge.vue";
 import SetTabs from "../widgets/SetTabs.vue";
 import { useGridSetTabs } from "../../composables/useGridSetTabs.js";
-import StackEdgeTicks from "../widgets/StackEdgeTicks.vue";
 import { useGridComfyuiRuns } from "../../composables/useGridComfyuiRuns";
 import { useDetachedLightbox } from "../../composables/useDetachedLightbox";
 import ProgressOverlay from "../widgets/ProgressOverlay.vue";
@@ -6432,9 +6427,8 @@ const justifiedInfoRowExtra = computed(() =>
 // removes both the padding and the gap. In either, the peek lands on the
 // NEIGHBOURING photo instead of on the canvas. The permanent stack count badge
 // rides the same guard as the ticks, so those modes still declare the stack.
-const stackDeckEdgesFit = computed(
-  () => !isJustifiedMode.value && !gridStore.compactMode,
-);
+// The ticks themselves are gone from this grid (they painted over the cover as
+// a translucent sheet); the badge still says the stack.
 
 function gridImageLayoutIndex(img, localIdx) {
   return Number.isFinite(img?.idx) ? img.idx : renderStart.value + localIdx;
@@ -7087,6 +7081,7 @@ const {
   handleStackReorderDrop,
   getOpenStackPlace,
   moveStackMember,
+  applyStackOrderLocal,
   createStackFromSelection,
   dissolveSelectedStacks,
   removeSelectedFromStack,
@@ -7494,6 +7489,18 @@ function handleLightboxChange(payload) {
   const imageId = payload.imageId ?? payload.id ?? payload;
   const fields = payload.fields || {};
   if (fields.stack) {
+    // A reorder from the filmstrip (make cover / move earlier / move later)
+    // changes no grid rows - it only re-orders one stack - so it is applied
+    // locally instead of re-reading the whole grid.
+    if (
+      fields.stackOrder &&
+      payload.stackId != null &&
+      Array.isArray(payload.orderedIds) &&
+      payload.orderedIds.length
+    ) {
+      applyStackOrderFromFilmstrip(String(payload.stackId), payload.orderedIds);
+      return;
+    }
     if (lightboxOpen.value) {
       // A stack change while overlaying would replace allGridImages, breaking
       // the filmstrip. Defer the full refetch until the lightbox closes.
@@ -7540,6 +7547,71 @@ function handleLightboxChange(payload) {
     return;
   }
   refreshGridImage(imageId);
+}
+
+// A reorder arriving from the lightbox filmstrip - "make cover", "move earlier",
+// "move later". The members are the same, only their order changes, so the grid's
+// row count is untouched and this is a local update, never a full-grid refetch.
+// An expanded stack re-orders in place; a collapsed stack shows only its cover,
+// so the cover row is swapped for the new cover.
+function applyStackOrderFromFilmstrip(stackId, orderedIds) {
+  const sid = String(stackId);
+  if (!sid || !Array.isArray(orderedIds) || !orderedIds.length) return;
+  const memberCount = allGridImages.value.filter(
+    (img) => getPictureStackId(img) === sid && img?.id != null,
+  ).length;
+  if (memberCount >= 2) {
+    applyStackOrderLocal(sid, orderedIds);
+    return;
+  }
+  void swapCollapsedCoverRow(sid, orderedIds[0]);
+}
+
+// The grid holds a collapsed stack as its single cover row. When the cover
+// changes that row must become the new cover: re-read it, swap it in, and fetch
+// its thumbnail. One small request for one picture - not a grid-wide one.
+async function swapCollapsedCoverRow(stackId, newCoverId) {
+  if (newCoverId == null) return;
+  const key = String(newCoverId);
+  const idx = allGridImages.value.findIndex(
+    (img) => getPictureStackId(img) === stackId && img?.id != null,
+  );
+  if (idx === -1) return;
+  const current = allGridImages.value[idx];
+  // A move that did not change the cover (e.g. reordering hidden members of a
+  // collapsed stack) leaves the tile as it is.
+  if (current && getPictureId(current.id) === key) return;
+  let rows;
+  try {
+    rows = await listPicturesByIds([newCoverId], { fields: "grid" });
+  } catch (e) {
+    console.error(
+      `swapCollapsedCoverRow: could not re-read the new cover ${key}`,
+      e,
+    );
+    return;
+  }
+  const nextCover = Array.isArray(rows)
+    ? rows.find((row) => getPictureId(row?.id) === key)
+    : null;
+  if (!nextCover || nextCover.id == null) return;
+  const grid = allGridImages.value.slice();
+  grid[idx] = { ...nextCover, idx: grid[idx]?.idx ?? idx, thumbnail: null };
+  allGridImages.value = grid;
+  // Keep the fetched source in step so a later rebuild does not resurrect the
+  // old cover.
+  const fetched = Array.isArray(lastFetchedGridImages.value)
+    ? lastFetchedGridImages.value.slice()
+    : [];
+  const fIdx = fetched.findIndex(
+    (img) => getPictureStackId(img) === stackId && img?.id != null,
+  );
+  if (fIdx !== -1) {
+    fetched[fIdx] = { ...nextCover, thumbnail: null };
+    lastFetchedGridImages.value = fetched;
+  }
+  invalidateThumbnailIndex(idx);
+  fetchThumbnailsBatch(idx, idx + 1);
 }
 
 async function openLightbox(img, { docked = false } = {}) {
