@@ -4185,6 +4185,23 @@ function isDarkAreaClick(event, target) {
   );
 }
 
+/** A still left click whose point falls on the picture as fitted on screen:
+ * the complement of the dark area. The target may be the img/video or the
+ * `.lightbox-media` capture element (a zoomed press retargets the click
+ * there), so the point decides. */
+function isPictureClick(event, target) {
+  if (target === imgRef.value || target === videoRef.value) return true;
+  const media = mediaInnerRef.value?.querySelector("img, video");
+  const rect = media?.getBoundingClientRect?.();
+  if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+  return (
+    event.clientX >= rect.left &&
+    event.clientX <= rect.right &&
+    event.clientY >= rect.top &&
+    event.clientY <= rect.bottom
+  );
+}
+
 function handleLightboxClick(event) {
   if (pressCarriedIn) return;
   if (touchTapConsumed) {
@@ -4192,6 +4209,16 @@ function handleLightboxClick(event) {
     return;
   }
   const target = event?.target;
+  // This fork: a single left click on the picture is ignored — the filmstrip
+  // does not vanish under the cursor. Judged by the click's POINT, not its
+  // target: zoomed, a press captures the pointer on `.lightbox-media` and
+  // Chromium fires the click on that capture element, so an identity test on
+  // the img/video misses exactly the clicks made while zoomed. Double-click
+  // zoom rides its own handler on the canvas; the dark area's click-to-close,
+  // the middle click, the touch tap and Space are untouched.
+  if (event?.button === 0 && isPictureClick(event, target)) {
+    return;
+  }
   // A control whose own click re-rendered it away (Run edit becoming the
   // run's progress) is detached by now, so `closest` below finds nothing: it
   // was a control, not the picture.
