@@ -119,6 +119,15 @@ export function useAppConfig({
       if (typeof sortValue === "string" && sortValue) {
         sortStore.selectedSort = sortValue;
       }
+      // The random shuffle's seed is in-memory only (rolled per toggle-on).
+      // A config restored with sort=RANDOM after a restart must get a fresh
+      // one here, or the grid would fetch RANDOM with no seed.
+      if (
+        String(sortStore.selectedSort || "").toUpperCase() === "RANDOM" &&
+        sortStore.randomSeed == null
+      ) {
+        sortStore.randomSeed = Math.floor(Math.random() * 0x7fffffff);
+      }
       if (typeof cfg.show_keyboard_hint === "boolean")
         userPrefsStore.showKeyboardHint = cfg.show_keyboard_hint;
       if (GRID_OPEN_GESTURES.includes(cfg.grid_open_gesture))
