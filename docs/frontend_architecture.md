@@ -8892,12 +8892,14 @@ both grid query builders. Only Duplicates, which has a to-do count, earns a
 sidebar row. Since the Keep-cover-only lane it is also the one filter a URL may
 carry (`?stack_state=`, additive only; see §4.5).
 
-**Recently changed stacks is a stack-only sort.** The toolbar exposes
-`STACK_UPDATED_AT` only while `stackStateFilter === "stacked"`, marks it with a
-filter glyph whose tooltip explains that boundary, and falls back to Date when
-the user leaves the stacked filter. Stack membership events normally refresh
-only the deck count; under this sort they reload (or defer under the lightbox)
-because the same edit advances `PictureStack.updated_at` and can reorder decks.
+**Recently changed stacks and Stack Size are stack-only sorts.** The toolbar
+exposes `STACK_UPDATED_AT` and `STACK_SIZE` only while
+`stackStateFilter === "stacked"`, marks them with a filter glyph whose tooltip
+explains that boundary, and falls back to Date when the user leaves the stacked
+filter. Stack membership events normally refresh only the deck count; under
+either sort they reload (or defer under the lightbox) because the same edit
+advances `PictureStack.updated_at` or the stack's live-member count and can
+reorder decks.
 
 **Decided groups show their original candidates, not collapsed decks.** Decks
 remain load-bearing in the active review queue because a verdict moves an

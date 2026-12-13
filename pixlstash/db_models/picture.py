@@ -86,6 +86,59 @@ def _random_sort_key(id_expr, seed_value: int):
     return _xor(x, x.op(">>")(16))
 
 
+def _stack_size_order(query, descending: bool, scope=None):
+    """Order rows by the number of live pictures sharing each row's stack.
+
+    A stack's size is derived, not stored: it is the count of live
+    (non-deleted) pictures carrying the same ``stack_id`` - the same number
+    the grid's stack badge renders (``_enrich_stack_counts`` counts live
+    members only), so the order and the badge cannot disagree.
+
+    One grouped pass resolves every stack's size once, the derived-table
+    shape :meth:`Picture.stack_leader_filter` uses for the same reason: a
+    correlated per-row count re-walks the stack for every member. The outer
+    query probes the one-row-per-stack result through the join, which is at
+    most one row per picture and cannot duplicate it.
+
+    A picture with no ``stack_id`` has no row in the derived table and reads
+    as size 0 through the coalesce: it lands at the far end of a descending
+    (biggest-first) order and the near end of an ascending one. A stack
+    whose other members are all in the Scrapheap keeps its one live member,
+    which counts as a size-1 stack - the same number the badge shows.
+
+    Args:
+        query: The outer ``select`` over :class:`Picture`.
+        descending: True orders biggest stacks first; False, smallest first.
+        scope: A share link's scope clause over :class:`Picture`, applied
+            inside the count so a link ranks a stack by the members it
+            covers, exactly as the badge counts them.
+
+    Returns:
+        The query with the stack-size order applied.
+    """
+    count_where = [Picture.stack_id.is_not(None), Picture.deleted.is_(False)]
+    if scope is not None:
+        count_where.append(scope)
+    member_counts = (
+        select(
+            Picture.stack_id.label("stack_id"),
+            func.count(Picture.id).label("member_count"),
+        )
+        .where(*count_where)
+        .group_by(Picture.stack_id)
+        .subquery("stack_member_counts")
+    )
+    query = query.outerjoin(
+        member_counts, member_counts.c.stack_id == Picture.stack_id
+    )
+    size_expr = func.coalesce(member_counts.c.member_count, 0)
+    query = query.order_by(
+        size_expr.desc() if descending else size_expr.asc(),
+        Picture.id.desc() if descending else Picture.id.asc(),
+    )
+    return query
+
+
 class SortMechanism:
     class Keys(Enum):
         DATE = auto()
@@ -97,6 +150,7 @@ class SortMechanism:
         SMART_SCORE = auto()
         TEXT_CONTENT = auto()
         STACK_UPDATED_AT = auto()
+        STACK_SIZE = auto()
         RANDOM = auto()
 
     MECHANISMS = {
@@ -127,6 +181,10 @@ class SortMechanism:
         Keys.STACK_UPDATED_AT: {
             "field": None,  # Special case, orders through PictureStack
             "description": "Recently changed stacks",
+        },
+        Keys.STACK_SIZE: {
+            "field": None,  # Special case, orders through a member-count join
+            "description": "Stack Size",
         },
         Keys.RANDOM: {
             "field": None,  # Special case, seeded per-id hash (see Picture.find)
@@ -1444,6 +1502,13 @@ class Picture(LibraryScoped, table=True):
                     changed_at.desc() if sort_mech.descending else changed_at.asc(),
                     cls.id.desc() if sort_mech.descending else cls.id.asc(),
                 )
+            elif sort_mech.key == SortMechanism.Keys.STACK_SIZE:
+                # Order by how many live pictures share each row's stack, the
+                # same count the grid's stack badge renders. Loose pictures
+                # read as size 0 (see the helper's docstring).
+                query = _stack_size_order(
+                    query, sort_mech.descending, scope=stack_scope
+                )
             elif sort_mech.key == SortMechanism.Keys.RANDOM:
                 # Stable per seed: a deterministic per-id key, so every batch
                 # of one shuffle lists in the same order and offset paging
@@ -1805,6 +1870,12 @@ class Picture(LibraryScoped, table=True):
                     loose.asc(),
                     changed_at.desc() if sort_mech.descending else changed_at.asc(),
                     Picture.id.desc() if sort_mech.descending else Picture.id.asc(),
+                )
+            elif sort_mech.key == SortMechanism.Keys.STACK_SIZE:
+                # As in `find`: order by the live-member count of each row's
+                # stack, the number the grid's stack badge renders.
+                query = _stack_size_order(
+                    query, sort_mech.descending, scope=stack_scope
                 )
             elif sort_mech.key == SortMechanism.Keys.RANDOM:
                 # Stable per seed, as in `find`: same per-id key, same order

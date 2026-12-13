@@ -75,9 +75,11 @@ const CARD_CONTENT_FIELDS = new Set([
 // collapsed stack kept rendering "5" around a picture that was on its own.
 //
 // Normally it is not a sort field, so it gets a targeted facet refresh for
-// every origin. The one exception is STACK_UPDATED_AT: the membership edit that
-// produced this event also advanced the stack timestamp, so that active sort
-// requires a grid reorder rather than a badge-only refresh.
+// every origin. The exception is the stack-level sorts - STACK_UPDATED_AT
+// (order by the stack timestamp) and STACK_SIZE (order by the live-member
+// count): the membership edit that produced this event moves exactly what
+// those sorts order by, so an active sort requires a grid reorder rather than
+// a badge-only refresh.
 //
 // `stack_id` rides with it when the membership itself moved: pictures were
 // stacked, merged or unstacked by the stacks routes. A badge patch cannot show
@@ -90,8 +92,9 @@ const STACK_FACET_FIELDS = new Set(["stack_count", "stack_id"]);
 // it gets one batched re-read for every origin, the own tab's undo included.
 const SET_FACET_FIELDS = new Set(["set_ids"]);
 
-function isStackUpdatedSortValue(value) {
-  return String(value || "").toUpperCase() === "STACK_UPDATED_AT";
+function isStackLevelSortValue(value) {
+  const key = String(value || "").toUpperCase();
+  return key === "STACK_UPDATED_AT" || key === "STACK_SIZE";
 }
 
 function asPictureIds(payload) {
@@ -738,14 +741,16 @@ export function useGridRealtimeSync(deps) {
       const ownOrigin =
         originClientId && myClientId && originClientId === myClientId;
       const membershipMoved = fields.includes("stack_id");
-      // Membership edits advance PictureStack.updated_at. Under the special
-      // stack-time sort that changes the order of the whole deck list, so a
-      // badge-only refresh would leave the rows in the old order. Re-read the
-      // collapsed grid (or defer it under the frozen lightbox) instead. Not
-      // for the acting tab's own membership edit: it refetches after the
-      // write, in the new order, and a second reload would race that refetch.
+      // Membership edits move what the stack-level sorts order by: they advance
+      // PictureStack.updated_at (the stack-time sort) and change the live-member
+      // count (the stack-size sort), either of which reorders the whole deck
+      // list, so a badge-only refresh would leave the rows in the old order.
+      // Re-read the collapsed grid (or defer it under the frozen lightbox)
+      // instead. Not for the acting tab's own membership edit: it refetches
+      // after the write, in the new order, and a second reload would race that
+      // refetch.
       if (
-        isStackUpdatedSortValue(getSelectedSort()) &&
+        isStackLevelSortValue(getSelectedSort()) &&
         !(membershipMoved && ownOrigin)
       ) {
         return reloadOrDefer("stack-time-sort-changed");

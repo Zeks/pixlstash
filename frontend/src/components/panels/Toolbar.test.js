@@ -428,17 +428,18 @@ describe("Toolbar - the shell band's one box recipe", () => {
   });
 });
 
-describe("Toolbar - Recently changed stacks", () => {
+describe("Toolbar - stack-only sorts", () => {
   const options = [
     { label: "Date Created", value: "DATE" },
     { label: "Recently changed stacks", value: "STACK_UPDATED_AT" },
+    { label: "Stack Size", value: "STACK_SIZE" },
   ];
 
   async function openSortMenu(wrapper) {
     await wrapper.find(".bar-split-menu").trigger("click");
   }
 
-  it("offers the decorated stack-time sort only in the stacked view", async () => {
+  it("offers the decorated stack-only sorts only in the stacked view", async () => {
     const sortStore = useSortStore();
     const filterStore = useFilterStore();
     sortStore.setSortOptions(options);
@@ -446,20 +447,24 @@ describe("Toolbar - Recently changed stacks", () => {
     const ordinary = mountToolbar();
     await openSortMenu(ordinary);
     expect(ordinary.text()).not.toContain("Recently changed stacks");
+    expect(ordinary.text()).not.toContain("Stack Size");
     ordinary.unmount();
 
     filterStore.stackStateFilter = "stacked";
     const stacked = mountToolbar();
     await openSortMenu(stacked);
     expect(stacked.text()).toContain("Recently changed stacks");
-    const badge = stacked.find(".gb-sort-filter-badge");
-    expect(badge.exists()).toBe(true);
-    expect(badge.findComponent({ name: "Tooltip" }).props("text")).toBe(
-      "Only available when viewing stacks",
-    );
-    expect(badge.attributes("aria-label")).toBe(
-      "Only available when viewing stacks",
-    );
+    expect(stacked.text()).toContain("Stack Size");
+    const badges = stacked.findAll(".gb-sort-filter-badge");
+    expect(badges).toHaveLength(2);
+    for (const badge of badges) {
+      expect(badge.findComponent({ name: "Tooltip" }).props("text")).toBe(
+        "Only available when viewing stacks",
+      );
+      expect(badge.attributes("aria-label")).toBe(
+        "Only available when viewing stacks",
+      );
+    }
   });
 
   it("falls back to Date when the stacked view is left", async () => {
@@ -467,13 +472,17 @@ describe("Toolbar - Recently changed stacks", () => {
     const filterStore = useFilterStore();
     sortStore.setSortOptions(options);
     filterStore.stackStateFilter = "stacked";
-    sortStore.selectedSort = "STACK_UPDATED_AT";
-    const wrapper = mountToolbar();
+    for (const stackOnlySort of ["STACK_UPDATED_AT", "STACK_SIZE"]) {
+      sortStore.selectedSort = stackOnlySort;
+      const wrapper = mountToolbar();
 
-    filterStore.stackStateFilter = "all";
-    await wrapper.vm.$nextTick();
+      filterStore.stackStateFilter = "all";
+      await wrapper.vm.$nextTick();
 
-    expect(sortStore.selectedSort).toBe("DATE");
+      expect(sortStore.selectedSort).toBe("DATE");
+      wrapper.unmount();
+      filterStore.stackStateFilter = "stacked";
+    }
   });
 });
 

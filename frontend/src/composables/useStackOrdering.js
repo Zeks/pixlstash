@@ -1329,7 +1329,8 @@ export function useStackOrdering(
    *   stack's member strip was read before the write;
    * - a grid read is under way or the grid is still streaming in, so its rows
    *   are from before the write and would undo the fold (#3417);
-   * - the sort is by stack time or likeness, which the write reorders.
+   * - the sort is by stack time, stack size or likeness, which the write
+   *   reorders.
    *
    * @param {Array<Object>} stacks - `POST /stacks` responses.
    * @returns {Promise<boolean>} true when the grid now matches the server and
@@ -1385,6 +1386,7 @@ export function useStackOrdering(
       !restacked &&
       !streaming &&
       sort !== "STACK_UPDATED_AT" &&
+      sort !== "STACK_SIZE" &&
       sort !== LIKENESS_GROUPS_SORT_KEY
     );
   }
