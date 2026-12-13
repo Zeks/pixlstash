@@ -1028,14 +1028,11 @@
           </div>
         </Teleport>
 
-        <!-- The lightbox's own narration of an undoable action. Last child of
-             `.lightbox-main` on purpose: last-in-DOM is last-in-tab-order, and
-             it escapes `.lightbox-canvas`'s `overflow: hidden`, which would clip
-             the focus ring on the Undo button. -->
-        <LightboxActionReceipt
-          v-if="!isReadOnly"
-          ref="receiptRef"
-        />
+        <!-- The lightbox's own undo pill is suppressed here by the owner's
+             ruling: nothing floats over the filmstrip while the lightbox is up.
+             Ctrl+Z still walks the stack and the top bar carries the history
+             control, so the action is never taken blind, it just no longer
+             narrates itself on this surface. -->
       </div>
       <LightboxFilmstrip
         ref="filmstripRef"
@@ -1542,7 +1539,6 @@ import {
   usePaintSelection,
 } from "../../composables/usePaintSelection";
 import { cropFramings } from "../../utils/cropFramings";
-import LightboxActionReceipt from "../widgets/LightboxActionReceipt.vue";
 import LightboxSaveAsDialog from "../widgets/LightboxSaveAsDialog.vue";
 import PluginParametersUI from "../widgets/PluginParametersUI.vue";
 import RailPicture from "../panels/RailPicture.vue";
@@ -1589,10 +1585,10 @@ import { errorDetail } from "../../utils/apiError";
 // alert() (docs/design/notice-surface.md §1).
 const noticeStore = useNoticeStore();
 const runDialogStore = useRunDialogStore();
-// Undo/redo is the same stack the grid uses; only the narration differs here
-// (LightboxActionReceipt, in the lightbox's own dark chrome).
+// Undo/redo is the same stack the grid uses. The lightbox's own narration pill
+// (`LightboxActionReceipt`) is suppressed by the owner's ruling - nothing
+// floats over the filmstrip while the lightbox is up.
 const operationStore = useOperationStore();
-const receiptRef = ref(null);
 const fallbackSaveDialog = ref({
   open: false,
   suggestedName: "",
@@ -3765,13 +3761,13 @@ function handleKeydown(e) {
   // above to silence it: that only works when this listener registered first,
   // and the Duplicates view's grid remount re-registers this one LAST - that
   // ordering flip is exactly how one Ctrl+Z once ran two undos. The owner
-  // ruled that undo must work here, fitted to the lightbox's own GUI:
-  // `LightboxActionReceipt` narrates the result inside the lightbox chrome, so
-  // the action is never taken blind.
+  // ruled that undo must work here, fitted to the lightbox's own GUI. Its old
+  // narration pill is suppressed (nothing floats over the filmstrip), so the
+  // action is taken on the key alone - Ctrl+Z still walks the stack, and the
+  // top bar carries the history control.
   //
-  // Above the `chromeHidden` bail on purpose. The narration is a transient HUD
-  // like the progress cards and the swipe hint, none of which hide with the
-  // chrome, so undo stays reachable on a bare image and still reports itself.
+  // Above the `chromeHidden` bail on purpose: undo stays reachable on a bare
+  // image, chrome or not.
   if (
     (e.ctrlKey || e.metaKey) &&
     !e.altKey &&
@@ -3935,17 +3931,10 @@ function handleKeydown(e) {
   }
 
   if (e.key === "Escape") {
-    // Focus is inside the receipt: retire it and hand the keyboard back to the
-    // canvas, without closing the lightbox. A keyboard user who tabbed into the
-    // pill needs an exit that is not "leave the whole surface". Escape is NOT a
-    // general receipt dismissal - the pill blocks nothing and expires on its
-    // own, and making Escape-to-close depend on an invisible countdown would be
-    // a worse failure than a pill that outlived its welcome.
-    if (receiptRef.value?.containsFocus?.()) {
-      receiptRef.value.dismiss();
-      lightboxCanvasRef.value?.focus?.();
-      return;
-    }
+    // The undo pill that used to live here is suppressed (the owner's ruling:
+    // nothing floats over the filmstrip), so there is no receipt focus to retire
+    // and no receipt-only Escape exit; Escape falls through to the lightbox's
+    // own closing rules below.
     if (compareShown.value) {
       // The comparison, not the lightbox.
       closeCompare();

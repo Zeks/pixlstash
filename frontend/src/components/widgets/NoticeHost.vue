@@ -85,7 +85,13 @@ const GLYPHS = {
   error: "mdi-alert-circle-outline",
 };
 
-const cards = computed(() => store.visible);
+// The owner's ruling: while the Lightbox is open, NOTHING floats over its
+// filmstrip, so the whole stack is hidden - every card, whatever key it carries.
+// The store still receives and times them (`useNoticeStore.lightboxOpen`,
+// mirrored by App.vue), so a notice raised under the overlay is simply not seen
+// there; whatever is still live when the lightbox closes is part of the grid's
+// surface again. In the grid, closed, the spec (§2-§6) applies as written.
+const cards = computed(() => (store.lightboxOpen ? [] : store.visible));
 
 /**
  * Spec §8 - only `error` interrupts. A warning is a partial outcome, not an

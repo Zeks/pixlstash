@@ -48,6 +48,16 @@ const READ_TIME_CEILING_MS = 12000;
 // reach the button by mouse or keyboard; hover and focus pause it from there.
 export const ACTION_TIMEOUT_MS = 10000;
 
+// The owner's ruling: while the Lightbox is open, the floating surface at the
+// bottom of the screen lands over its filmstrip and gets in the way of the
+// workflow, so NOTHING floats there while the overlay is up - every card, not
+// just the ones the lightbox gestures raise. The store still receives and times
+// every notice; the suppression lives in the one place that renders them
+// (`NoticeHost.vue`), so this flag is the whole of it. In the grid, closed, the
+// surface behaves exactly as the spec describes.
+//
+// App.vue mirrors the Lightbox's open state here via `setLightboxOpen`.
+
 /**
  * Effective auto-dismiss for a notice, in ms. Always positive: no notice is
  * sticky (#3668). Exported for unit tests and for callers that need to reason
@@ -98,6 +108,11 @@ export const useNoticeStore = defineStore("notice", () => {
   // the rest are pending (see `visible` / `pending`).
   const notices = ref([]);
   const maxVisible = ref(DEFAULT_MAX_VISIBLE);
+  // Whether the Lightbox is open over the grid (App.vue mirrors it here). The
+  // host hides its whole floating surface while it is true - the owner's ruling
+  // that nothing floats over the filmstrip - and the lightbox's own undo pill
+  // stops rendering. See the note above `resolveTimeout`.
+  const lightboxOpen = ref(false);
 
   let nextId = 1;
   // Bumped on every countdown start so the host re-mounts its bar in step.
@@ -345,6 +360,10 @@ export const useNoticeStore = defineStore("notice", () => {
       return null;
     }
 
+    // The Lightbox ruling is a rendering decision (NoticeHost hides its cards
+    // while the overlay is up), not a queueing one: the store receives and times
+    // every notice as the spec describes, whatever the lightbox does.
+
     const hasAction = Boolean(action && typeof action.handler === "function");
     const explicit = typeof timeout === "number";
     const baseTimeout = explicit ? timeout : DEFAULT_TIMEOUTS[safeLevel];
@@ -466,6 +485,22 @@ export const useNoticeStore = defineStore("notice", () => {
   }
 
   /**
+   * Mirror the Lightbox's open state (App.vue owns the flag). The flag is the
+   * whole of the suppression: `NoticeHost.vue` renders no cards while it is
+   * true, and the lightbox's own undo pill is not rendered at all. The queue
+   * and its timers keep running as the spec describes, so a notice raised under
+   * the overlay is simply not seen there; whatever is still live when the
+   * lightbox closes is part of the grid's surface again.
+   *
+   * @param {boolean} open
+   */
+  function setLightboxOpen(open) {
+    const next = Boolean(open);
+    if (lightboxOpen.value === next) return;
+    lightboxOpen.value = next;
+  }
+
+  /**
    * Invoke a notice's action (§9.4). The notice is dismissed afterwards unless
    * the handler explicitly returns `false`, which lets a handler keep the card
    * up (e.g. to report that the retry also failed).
@@ -503,6 +538,7 @@ export const useNoticeStore = defineStore("notice", () => {
     // state
     notices,
     maxVisible,
+    lightboxOpen,
     // computed
     visible,
     pending,
@@ -521,5 +557,6 @@ export const useNoticeStore = defineStore("notice", () => {
     pauseAll,
     resumeAll,
     setMaxVisible,
+    setLightboxOpen,
   };
 });
