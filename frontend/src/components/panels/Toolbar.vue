@@ -36,7 +36,9 @@
                 class="bar-split-toggle"
                 :icon="gbSortButtonIcon"
                 :tooltip="gbDescendingModel ? 'Descending' : 'Ascending'"
-                :disabled="gbSortModel === LIKENESS_GROUPS_SORT_KEY_GB"
+                :disabled="
+                  gbSortModel === LIKENESS_GROUPS_SORT_KEY_GB || gbRandomSortOn
+                "
                 @click.stop="gbToggleSortDirection"
               />
               <AppBarButton
@@ -66,7 +68,9 @@
                 class="tbm-ghost"
                 type="button"
                 :disabled="
-                  gbSearchActive || gbSortModel === LIKENESS_GROUPS_SORT_KEY_GB
+                  gbSearchActive ||
+                  gbSortModel === LIKENESS_GROUPS_SORT_KEY_GB ||
+                  gbRandomSortOn
                 "
                 @click="gbToggleSortDirection"
               >
@@ -293,6 +297,23 @@
                 />
               </div>
               <span class="gb-size-value">{{ gbSizeLabel }}</span>
+            </div>
+
+            <!-- Sort: Random is a view switch, not a sort menu option - on it
+                 shuffles the grid with a stable per-seed order, off restores
+                 whatever sort was active before. -->
+            <div class="tbm-section">
+              <span class="tbm-label">Sort</span>
+              <button
+                class="tbm-toggle"
+                :class="{ 'tbm-toggle--on': gbRandomSortOn }"
+                type="button"
+                :disabled="gbSearchActive"
+                @click="gbToggleRandomSort"
+              >
+                <v-icon size="18" class="tbm-toggle-icon">mdi-shuffle</v-icon>
+                <span class="tbm-toggle-label">Random</span>
+              </button>
             </div>
 
             <div class="tbm-section">
@@ -541,6 +562,8 @@ const sidebarStore = useSidebarStore();
 const filteredSortOptions = computed(() =>
   (sortStore.sortOptions ?? []).filter((opt) => {
     if (opt.value === LIKENESS_GROUPS_SORT_KEY) return false;
+    // Random is the View menu's switch, not a sort dropdown option.
+    if (opt.value === RANDOM_SORT_KEY_GB) return false;
     if (opt.value === STACK_UPDATED_AT_SORT_KEY) {
       return filterStore.stackStateFilter === "stacked";
     }
@@ -760,6 +783,7 @@ const gbSelectedStackThresholdOption = computed(() =>
 const gbSortButtonLabel = computed(() => {
   if (searchStore.searchQuery && searchStore.searchQuery.trim())
     return "Search relevance";
+  if (gbRandomSortOn.value) return "Random";
   if (gbSortModel.value === SIMILARITY_SORT_KEY_GB)
     return gbSelectedSimilarityOption.value?.text
       ? `Similarity: ${gbSelectedSimilarityOption.value.text}`
@@ -774,6 +798,7 @@ const gbSortButtonLabel = computed(() => {
 const gbSortTypeName = computed(() => {
   if (searchStore.searchQuery && searchStore.searchQuery.trim())
     return "Search relevance";
+  if (gbRandomSortOn.value) return "Random";
   if (gbSortModel.value === SIMILARITY_SORT_KEY_GB) return "Similarity";
   if (gbSortModel.value === LIKENESS_GROUPS_SORT_KEY_GB) return "Groups";
   return gbSelectedSortOption.value?.label || "Sort";
@@ -816,6 +841,38 @@ const gbViewMenuOpen = ref(false);
 const gbMaxSizeLevel = MAX_THUMBNAIL_SIZE_LEVEL;
 const gbPendingSize = ref(gridStore.sizeLevel ?? DEFAULT_THUMBNAIL_SIZE_LEVEL);
 const gbSizeLabel = computed(() => sizeLabelForLevel(gbPendingSize.value));
+
+// ── View: Sort: Random ─────────────────────────────────────────────────────────
+// A view switch, not a sort option: on, the grid lists in a stable per-seed
+// shuffle (the seed rides every grid fetch, so the offset-paginated stream
+// stays one consistent order); off, the pre-random sort comes back.
+const RANDOM_SORT_KEY_GB = "RANDOM";
+const gbRandomSortOn = computed(
+  () => String(sortStore.selectedSort || "").toUpperCase() === RANDOM_SORT_KEY_GB,
+);
+
+function gbRollRandomSeed() {
+  sortStore.randomSeed = Math.floor(Math.random() * 0x7fffffff);
+}
+
+function gbToggleRandomSort() {
+  if (gbRandomSortOn.value) {
+    sortStore.selectedSort = sortStore.randomPreviousSort || "DATE";
+    sortStore.selectedDescending =
+      sortStore.randomPreviousDescending ?? true;
+    sortStore.randomPreviousSort = null;
+    sortStore.randomPreviousDescending = null;
+    sortStore.randomSeed = null;
+  } else {
+    sortStore.randomPreviousSort = sortStore.selectedSort || null;
+    sortStore.randomPreviousDescending =
+      typeof sortStore.selectedDescending === "boolean"
+        ? sortStore.selectedDescending
+        : true;
+    sortStore.selectedSort = RANDOM_SORT_KEY_GB;
+    gbRollRandomSeed();
+  }
+}
 
 watch(
   () => gridStore.sizeLevel,

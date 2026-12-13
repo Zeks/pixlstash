@@ -56,6 +56,36 @@ logger = get_logger(__name__)
 
 
 # Class for sorting mechanisms (replaces Enum)
+def _random_sort_key(id_expr, seed_value: int):
+    """A deterministic per-picture shuffle key for the RANDOM sort.
+
+    A small avalanche finalizer over (id, seed), not a bare
+    (id * k + seed) % p: a linear map only wraps for ids above p/k, so below
+    that threshold the ids hash in plain id order and the shuffle reads as
+    "one rotated block, ids preserved". The xor-shift rounds break the
+    linearity so adjacent ids scatter. Every product is masked to stay under
+    2**63, keeping the whole expression in exact SQLite integers (a 64-bit
+    overflow would silently promote to a float and degrade the order).
+    Deterministic per (id, seed), so offset paging stays consistent within
+    one shuffle - the same property a bare linear map had, just mixed.
+
+    XOR is spelled (a | b) - (a & b): the plain ``^`` operator only exists in
+    newer SQLite releases than the ones this app's interpreters ship. All
+    bitwise ops go through ``.op()``: on a SQLAlchemy column, plain ``&``,
+    ``|`` and ``>>`` are the *logical* operators (or unsupported), not the
+    bitwise ones.
+    """
+    mask = 0x7FFFFFFF
+
+    def _xor(a, b):
+        return a.op("|")(b) - a.op("&")(b)
+
+    x = (id_expr.op("&")(mask) * 0x9E3779B1 + seed_value).op("&")(mask)
+    x = (_xor(x, x.op(">>")(16)) * 0x85EBCA6B).op("&")(mask)
+    x = (_xor(x, x.op(">>")(13)) * 0x45D9F3B).op("&")(mask)
+    return _xor(x, x.op(">>")(16))
+
+
 class SortMechanism:
     class Keys(Enum):
         DATE = auto()
@@ -67,6 +97,7 @@ class SortMechanism:
         SMART_SCORE = auto()
         TEXT_CONTENT = auto()
         STACK_UPDATED_AT = auto()
+        RANDOM = auto()
 
     MECHANISMS = {
         Keys.DATE: {
@@ -96,6 +127,10 @@ class SortMechanism:
         Keys.STACK_UPDATED_AT: {
             "field": None,  # Special case, orders through PictureStack
             "description": "Recently changed stacks",
+        },
+        Keys.RANDOM: {
+            "field": None,  # Special case, seeded per-id hash (see Picture.find)
+            "description": "Random",
         },
         Keys.CHARACTER_LIKENESS: {
             "field": "character_likeness",
@@ -1188,6 +1223,7 @@ class Picture(LibraryScoped, table=True):
         file_path_prefix: Optional[str] = None,
         guest_session_id: Optional[str] = None,
         guest_token_public_id: Optional[str] = None,
+        seed: Optional[int] = None,
         count_only: bool = False,
         **search,
     ) -> Union[List["Picture"], int]:
@@ -1408,6 +1444,12 @@ class Picture(LibraryScoped, table=True):
                     changed_at.desc() if sort_mech.descending else changed_at.asc(),
                     cls.id.desc() if sort_mech.descending else cls.id.asc(),
                 )
+            elif sort_mech.key == SortMechanism.Keys.RANDOM:
+                # Stable per seed: a deterministic per-id key, so every batch
+                # of one shuffle lists in the same order and offset paging
+                # never duplicates or skips a picture. `descending` has no
+                # meaning here and is ignored.
+                query = query.order_by(_random_sort_key(cls.id, seed or 0), cls.id.asc())
             elif sort_mech.key == SortMechanism.Keys.SCORE and guest_session_id:
                 # Guest session: sort by the guest's own score, falling back to
                 # picture.score when no guest_score row exists for this picture.
@@ -1588,6 +1630,7 @@ class Picture(LibraryScoped, table=True):
         assignment_scope: Optional[AssignmentScope] = None,
         guest_session_id: Optional[str] = None,
         guest_token_public_id: Optional[str] = None,
+        seed: Optional[int] = None,
         count_only: bool = False,
     ):
         # Imported lazily to avoid a circular import (predicate_filter imports Picture).
@@ -1763,6 +1806,11 @@ class Picture(LibraryScoped, table=True):
                     changed_at.desc() if sort_mech.descending else changed_at.asc(),
                     Picture.id.desc() if sort_mech.descending else Picture.id.asc(),
                 )
+            elif sort_mech.key == SortMechanism.Keys.RANDOM:
+                # Stable per seed, as in `find`: same per-id key, same order
+                # for a given seed, so paging through the unassigned grid
+                # stays consistent.
+                query = query.order_by(_random_sort_key(Picture.id, seed or 0), Picture.id.asc())
             elif sort_mech.key == SortMechanism.Keys.SCORE and guest_session_id:
                 # Guest session: sort by the guest's own score, falling back to
                 # picture.score when no guest_score row exists for this picture.

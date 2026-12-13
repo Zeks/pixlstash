@@ -229,6 +229,9 @@ export function useGridFetch(
       searchQuery: searchStore.searchQuery ?? "",
       selectedSort: sortStore.selectedSort ?? "",
       selectedDescending: sortStore.selectedDescending ?? null,
+      // The random shuffle key: a new seed is a new shuffle, so an unforced
+      // fetch must not early-return as a no-op against the previous seed's key.
+      randomSeed: sortStore.randomSeed ?? null,
       stackThreshold: sortStore.stackThreshold ?? null,
       mediaTypeFilter: filterStore.mediaTypeFilter ?? "all",
       impossibleSources: filterStore.impossibleSources ?? [],
@@ -450,6 +453,14 @@ export function useGridFetch(
     } else {
       if (sortStore.selectedSort && sortStore.selectedSort.trim()) {
         params.append("sort", sortStore.selectedSort.trim());
+        // The RANDOM sort's stable shuffle key rides with the sort: every
+        // request of one shuffle carries the same seed.
+        if (
+          sortStore.selectedSort.trim().toUpperCase() === "RANDOM" &&
+          sortStore.randomSeed != null
+        ) {
+          params.append("seed", String(sortStore.randomSeed));
+        }
       }
       if (typeof sortStore.selectedDescending === "boolean") {
         params.append(
@@ -1055,8 +1066,14 @@ export function useGridFetch(
           sortStore.selectedSimilarityCharacter
             ? `&reference_character_id=${encodeURIComponent(sortStore.selectedSimilarityCharacter)}`
             : "";
+        // RANDOM's shuffle key must ride every batch and the count, or the
+        // stream's per-batch order and the placeholder grid's size drift apart.
+        const _seedSuffix =
+          _sort === "RANDOM" && sortStore.randomSeed != null
+            ? `&seed=${sortStore.randomSeed}`
+            : "";
         const _sortSuffix = _sort
-          ? `&sort=${encodeURIComponent(_sort)}&descending=${_desc}${_refCharSuffix}`
+          ? `&sort=${encodeURIComponent(_sort)}&descending=${_desc}${_refCharSuffix}${_seedSuffix}`
           : "";
         // Build character/set + project filter params for count and stream URLs.
         const _charP = new URLSearchParams();

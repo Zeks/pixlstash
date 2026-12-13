@@ -869,6 +869,18 @@ def select_pictures_for_listing(
         raise HTTPException(
             status_code=422, detail="Invalid max_score: must be an integer"
         ) from exc
+    # The RANDOM sort's stable shuffle key. Popped, like min/max_score, so it
+    # never reaches the ``Picture.find(**query_params)`` splats (``seed`` is an
+    # explicit find argument) and is passed to the find call sites by hand.
+    seed_raw = query_params.pop("seed", None)
+    try:
+        seed = int(seed_raw) if seed_raw is not None else None
+        if seed is not None and seed < 0:
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail="Invalid seed: must be a non-negative integer"
+        ) from exc
     # Popped, not left in ``query_params``: the leftovers are splatted into
     # ``Picture.find(**search)``, whose ``hasattr`` fallthrough silently drops any
     # key that is not a Picture column, so the filter would do nothing at all.
@@ -1444,6 +1456,7 @@ def select_pictures_for_listing(
             return server.vault.db.run_immediate_read_task(
                 Picture.find_unassigned,
                 count_only=True,
+                seed=seed,
                 stack_leaders_only=stack_leaders_only,
                 project_id=unassigned_project_id,
                 only_unassigned_project=unassigned_project_only,
@@ -1489,6 +1502,7 @@ def select_pictures_for_listing(
         pics = server.vault.db.run_immediate_read_task(
             Picture.find_unassigned,
             sort_mech=sort_mech,
+            seed=seed,
             offset=offset,
             limit=effective_limit,
             format=format,
@@ -1543,6 +1557,7 @@ def select_pictures_for_listing(
                 Picture.find,
                 count_only=True,
                 only_deleted=True,
+                seed=seed,
                 include_unimported=True,
                 stack_leaders_only=stack_leaders_only,
                 format=format,
@@ -1567,6 +1582,7 @@ def select_pictures_for_listing(
         pics = server.vault.db.run_immediate_read_task(
             Picture.find,
             sort_mech=sort_mech,
+            seed=seed,
             offset=offset,
             limit=effective_limit,
             select_fields=metadata_fields,
@@ -1810,6 +1826,7 @@ def select_pictures_for_listing(
             return server.vault.db.run_immediate_read_task(
                 Picture.find,
                 count_only=True,
+                seed=seed,
                 stack_leaders_only=stack_leaders_only,
                 format=format,
                 include_unimported=True,
@@ -1833,6 +1850,7 @@ def select_pictures_for_listing(
         pics = server.vault.db.run_immediate_read_task(
             Picture.find,
             sort_mech=sort_mech,
+            seed=seed,
             offset=offset,
             limit=effective_limit,
             select_fields=metadata_fields,
@@ -1928,12 +1946,20 @@ def register_routes(router, server):
         sort: str = Query(
             None,
             description="Sort mechanism. One of: DATE, IMPORTED_AT, SCORE, "
-            "SMART_SCORE, IMAGE_SIZE, TEXT_CONTENT, CHARACTER_LIKENESS. "
-            "Omit for natural (id) order.",
+            "SMART_SCORE, IMAGE_SIZE, TEXT_CONTENT, CHARACTER_LIKENESS, "
+            "RANDOM. Omit for natural (id) order.",
             examples=["DATE"],
         ),
         descending: bool = Query(
             True, description="Sort direction; true = newest/highest first."
+        ),
+        seed: int | None = Query(
+            None,
+            ge=0,
+            description="Shuffle key for the RANDOM sort: the order is a "
+            "stable per-id hash of (id, seed), so one seed always lists the "
+            "same shuffle and offset paging stays consistent. Ignored by "
+            "every other sort.",
         ),
         offset: int = Query(
             0,
@@ -2044,6 +2070,12 @@ def register_routes(router, server):
         ),
         descending: bool = Query(
             True, description="Sort direction; true = newest/highest first."
+        ),
+        seed: int | None = Query(
+            None,
+            ge=0,
+            description="Shuffle key for the RANDOM sort (see /pictures); "
+            "every batch of one shuffle must carry the same seed.",
         ),
         offset: int = Query(
             0,
@@ -2175,6 +2207,11 @@ def register_routes(router, server):
         ),
         descending: bool = Query(
             True, description="Unused for counting; accepted for parity with /pictures."
+        ),
+        seed: int | None = Query(
+            None,
+            ge=0,
+            description="Unused for counting; accepted for parity with /pictures.",
         ),
         fields: str = Query(
             None, description="Unused for counting; accepted for parity."
