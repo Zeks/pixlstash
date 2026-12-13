@@ -56,6 +56,7 @@
             "
             @click.stop="onThumbClick(item, $event)"
             @contextmenu.prevent.stop="emit('context-menu', item, $event)"
+            @dblclick.stop="emit('toggle-mark', item)"
           >
             <Tooltip
               :text="item.description || 'Image'"
@@ -103,12 +104,21 @@
             <div
               v-if="item.problemBadgeVisible"
               class="filmstrip-badge filmstrip-badge--top-right"
+              :class="{ 'filmstrip-badge--nudged': item.markVisible }"
             >
               <Tooltip :text="item.problemTitle" activator="parent" />
               <v-icon size="12" color="dark-surface-error"
                 >mdi-emoticon-sad-outline</v-icon
               >
             </div>
+            <!-- The temporary marker: a double-click on the thumb places it,
+                 another takes it away. The lightbox holds it only for the
+                 session; nothing is stored. -->
+            <div
+              v-if="item.markVisible"
+              class="filmstrip-mark-dot"
+              aria-hidden="true"
+            />
             <!-- Move earlier / Make cover / Move later on a picture of a stack
                  opened here. Spans, not buttons: the thumb is itself a
                  button. -->
@@ -171,6 +181,7 @@ const emit = defineEmits([
   "pick",
   "pick-range",
   "context-menu",
+  "toggle-mark",
 ]);
 
 function isPicked(item) {
@@ -565,6 +576,26 @@ function reveal(index, { centre = false } = {}) {
 .filmstrip-badge--top-right {
   top: calc(var(--space-3) + var(--space-1));
   right: var(--space-1);
+}
+
+/* The problem badge steps left when the marker dot takes the corner. */
+.filmstrip-badge--top-right.filmstrip-badge--nudged {
+  right: calc(var(--space-1) + 16px);
+}
+
+/* The temporary marker: a small coloured circle in the thumb's top-right
+   corner, placed by a double-click and taken away by another. Amber, the one
+   status hue the strip does not already spend on the active ring, a pick or a
+   problem. */
+.filmstrip-mark-dot {
+  position: absolute;
+  top: calc(var(--space-3) + var(--space-1));
+  right: var(--space-1);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-dark-surface-warning));
+  z-index: var(--z-raised);
 }
 
 .filmstrip-badge--pick {

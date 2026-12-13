@@ -1050,6 +1050,7 @@
         @pick-range="onFilmstripPickRange"
         @context-menu="onFilmstripContextMenu"
         @toggle-expand="toggleFilmstripStackExpand"
+        @toggle-mark="toggleFilmstripMark"
         @prefetch="prefetchFilmstripStackMembers"
         @visible-range="filmstripVisible = $event"
         @stack-move="(item, where) => moveStackMember(item.id, where)"
@@ -2611,6 +2612,8 @@ watch(open, (value) => {
     // Release the frozen navigation backbone so the next open re-snapshots the
     // current grid, and so closed-lightbox reads fall through to live allImages.
     frozenAllImages.value = null;
+    // The double-click marker is a reading aid for this session only.
+    filmstripMarks.value = new Set();
     pluginMenuOpen.value = false;
     chromeHidden.value = false;
     chromeRevealTimestamp.value = 0;
@@ -4058,6 +4061,16 @@ function handleKeydown(e) {
     !e.altKey
   ) {
     toggleFavourite();
+  } else if (
+    (e.key === "x" || e.key === "X") &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.repeat
+  ) {
+    // X marks the picture on screen: the same temporary dot a double-click on
+    // its filmstrip thumb places. Bare only - Ctrl+X is the browser's Cut.
+    toggleFilmstripMark(image.value);
   }
 }
 
@@ -4680,6 +4693,23 @@ function forgetFilmstripThumbs(ids) {
   for (const id of ids ?? []) filmstripThumbs.value.delete(String(id));
 }
 
+// ── Filmstrip marks: the temporary double-click marker ────────────────────
+// The ids of the thumbs carrying the small coloured circle in their corner.
+// A reading aid for this session only: nothing is stored, and the close
+// empties the set (the watcher on `open` above). Declared before the canvas
+// computed below, whose items read it: the window watcher's getter runs at
+// setup, so the const must exist by then or the draw hits a temporal dead zone.
+const filmstripMarks = ref(new Set());
+
+function toggleFilmstripMark(item) {
+  if (item?.id == null) return;
+  const key = String(item.id);
+  const next = new Set(filmstripMarks.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  filmstripMarks.value = next;
+}
+
 const filmstripCanvasData = computed(() => {
   const images = filmstripImages.value;
   const safeCurrentIndex = filmstripCurrentIndex.value ?? -1;
@@ -4741,6 +4771,7 @@ const filmstripCanvasData = computed(() => {
       ...item,
       index: idx,
       isActive: idx === safeCurrentIndex,
+      markVisible: filmstripMarks.value.has(String(item.id)),
       thumbSrc,
       isVideo: isSupportedVideoFile(getLightboxFormat(item)),
       stackBadgeVisible: getLightboxStackCount(item) > 1,
