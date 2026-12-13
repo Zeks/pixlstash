@@ -571,6 +571,15 @@ export function useGridFetch(
     const params = new URLSearchParams();
     _appendSelectionParams(params, { unassignedOnly: false, faceCluster: false });
     params.append("stack_leaders_only", "true");
+    // RANDOM's grid is uncollapsed - every picture, stack members included,
+    // is a tile of its own - so the count needs the sort too, or the strip's
+    // "of N" counts a stack as one while the grid draws them all. The seed
+    // only orders the rows; it cannot change the count, so it does not ride.
+    if (
+      String(sortStore.selectedSort || "").trim().toUpperCase() === "RANDOM"
+    ) {
+      params.append("sort", "RANDOM");
+    }
     // Character likeness changes the row set, so the count needs the sort.
     if (
       sortStore.selectedSort === "CHARACTER_LIKENESS" &&
@@ -682,7 +691,14 @@ export function useGridFetch(
     let sortedFetchStartedAt = 0;
     const selectionParams = new URLSearchParams();
     _appendSelectionParams(selectionParams);
-    const foldsStacks = !selectionParams.has("only_deleted");
+    // The Scrapheap keeps every deleted picture as its own row (the backend
+    // lifts the leaders-only collapse for it too), and so does the RANDOM
+    // shuffle: stack members are tiles of their own, never folded behind a
+    // cover. Folding here would re-fold what the server just expanded, and
+    // would hide a freshly created stack behind a card the view is not
+    // drawing.
+    const foldsStacks =
+      !selectionParams.has("only_deleted") && activeSortKey !== "RANDOM";
     const fetchPhaseTimings = {
       countMs: null,
       placeholderMs: null,

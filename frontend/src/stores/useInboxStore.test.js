@@ -12,6 +12,7 @@ vi.mock("../utils/apiClient", async () => {
 
 import { inboxEmptyState, useInboxStore } from "./useInboxStore";
 import { useProjectStore } from "./useProjectStore";
+import { useSortStore } from "./useSortStore";
 
 beforeEach(() => {
   window.localStorage.removeItem("pixlstash:inboxPeriod");
@@ -39,6 +40,25 @@ describe("useInboxStore", () => {
     expect(query("30d").project_id).toBe("7");
     projects.selectedProjectId = null;
     expect(query("30d").project_id).toBe("UNASSIGNED");
+  });
+
+  it("counts every picture, not one per stack, while the shuffle is on", () => {
+    const store = useInboxStore();
+    const sortStore = useSortStore();
+    // The shuffle un-collapses stacks in the grid it opens, so the badge
+    // carries the sort and counts the same rows the grid would draw.
+    sortStore.selectedSort = "RANDOM";
+    expect(Object.fromEntries(new URLSearchParams(store.countQuery("30d")))).toEqual({
+      inbox: "30d",
+      stack_leaders_only: "true",
+      sort: "RANDOM",
+    });
+    // Off, the badge counts stacks as one again.
+    sortStore.selectedSort = "";
+    expect(Object.fromEntries(new URLSearchParams(store.countQuery("30d")))).toEqual({
+      inbox: "30d",
+      stack_leaders_only: "true",
+    });
   });
 });
 

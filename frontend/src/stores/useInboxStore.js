@@ -12,6 +12,7 @@ import { computed, onScopeDispose, ref } from "vue";
 import { getPictureCount } from "../api/pictures";
 import { isReadOnly, onSessionReset } from "../utils/apiClient";
 import { useProjectStore } from "./useProjectStore";
+import { useSortStore } from "./useSortStore";
 
 // `days` dates the empty Inbox's "since"; `span` words the period in "from the
 // <span> before". Any time has neither: it has no cutoff.
@@ -100,6 +101,7 @@ function savePeriod(id) {
 
 export const useInboxStore = defineStore("inbox", () => {
   const projectStore = useProjectStore();
+  const sortStore = useSortStore();
 
   const period = ref(loadPeriod());
   // Period id → count, filled as each is read; a missing key is "not read yet".
@@ -129,6 +131,12 @@ export const useInboxStore = defineStore("inbox", () => {
    */
   function countQuery(id) {
     const params = new URLSearchParams({ inbox: id, stack_leaders_only: "true" });
+    // The Random shuffle un-collapses stacks in the grid it opens (the listing
+    // lifts the leaders-only collapse for RANDOM), so the badge counts the
+    // same rows the grid would draw: every picture, not one per stack.
+    if (String(sortStore.selectedSort || "").trim().toUpperCase() === "RANDOM") {
+      params.set("sort", "RANDOM");
+    }
     if (projectStore.projectViewMode === "project") {
       params.set(
         "project_id",

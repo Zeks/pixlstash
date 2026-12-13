@@ -1491,6 +1491,7 @@ import { useOperationStore } from "../../stores/useOperationStore";
 import { useProjectStore } from "../../stores/useProjectStore";
 import { useSearchStore } from "../../stores/useSearchStore";
 import { useSidebarStore } from "../../stores/useSidebarStore";
+import { useSortStore } from "../../stores/useSortStore";
 import { useUserPrefsStore } from "../../stores/useUserPrefsStore";
 import {
   normalizeWheelDelta,
@@ -1566,6 +1567,7 @@ import { errorDetail } from "../../utils/apiError";
 // Failures report through the notice surface instead of a blocking native
 // alert() (docs/design/notice-surface.md §1).
 const noticeStore = useNoticeStore();
+const sortStore = useSortStore();
 const runDialogStore = useRunDialogStore();
 // Undo/redo is the same stack the grid uses. The lightbox's own narration pill
 // (`LightboxActionReceipt`) is suppressed by the owner's ruling - nothing
@@ -2840,6 +2842,13 @@ function buildLightboxExpandedStackImages(stackId, fallbackItem, stackCount) {
 
 function collapseLightboxStackImages(images) {
   if (!Array.isArray(images) || images.length === 0) return [];
+  // The RANDOM shuffle's filmstrip walks the grid's own order: every
+  // picture, stack members included, is an entry of its own. Folding
+  // here would re-collapse what the grid deliberately spread out, and
+  // would put the strip back into stack order the view is not in.
+  if (String(sortStore.selectedSort || "").trim().toUpperCase() === "RANDOM") {
+    return images;
+  }
   const counts = new Map();
   for (const img of images) {
     const stackId = getPictureStackId(img);
