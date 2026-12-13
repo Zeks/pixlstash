@@ -128,7 +128,7 @@
               >
                 <template #meta="{ option }">
                   <span
-                    v-if="option.id === STACK_UPDATED_AT_SORT_KEY"
+                    v-if="STACK_ONLY_SORT_KEYS.has(option.id)"
                     class="gb-sort-filter-badge"
                     aria-label="Only available when viewing stacks"
                     role="img"
@@ -535,6 +535,7 @@ function openDuplicatesFromNotice() {
 
 const LIKENESS_GROUPS_SORT_KEY = "LIKENESS_GROUPS";
 const STACK_UPDATED_AT_SORT_KEY = "STACK_UPDATED_AT";
+const STACK_SIZE_SORT_KEY = "STACK_SIZE";
 
 // The Likeness Groups sort order is gone from the menu in 1.9. It was a lens,
 // not a task: it never told you how many duplicates you had, offered no verdict,
@@ -555,16 +556,22 @@ const gridStore = useGridStore();
 const searchStore = useSearchStore();
 const sidebarStore = useSidebarStore();
 
-// Stack time belongs to the stack-deck lens, not to loose pictures. Keep it
-// visibly special while that lens is active and absent everywhere else. A
-// persisted/deep-linked stack-time sort also falls back safely when the user
-// leaves the stacked view, so a hidden menu choice can never remain active.
+// Stack time and stack size belong to the stack-deck lens, not to loose
+// pictures. Keep them visibly special while that lens is active and absent
+// everywhere else. A persisted/deep-linked stack-only sort also falls back
+// safely when the user leaves the stacked view, so a hidden menu choice can
+// never remain active.
+const STACK_ONLY_SORT_KEYS = new Set([
+  STACK_UPDATED_AT_SORT_KEY,
+  STACK_SIZE_SORT_KEY,
+]);
+
 const filteredSortOptions = computed(() =>
   (sortStore.sortOptions ?? []).filter((opt) => {
     if (opt.value === LIKENESS_GROUPS_SORT_KEY) return false;
     // Random is the View menu's switch, not a sort dropdown option.
     if (opt.value === RANDOM_SORT_KEY_GB) return false;
-    if (opt.value === STACK_UPDATED_AT_SORT_KEY) {
+    if (STACK_ONLY_SORT_KEYS.has(opt.value)) {
       return filterStore.stackStateFilter === "stacked";
     }
     return true;
@@ -576,7 +583,7 @@ watch(
   ([stackState, selectedSort]) => {
     if (
       stackState !== "stacked" &&
-      String(selectedSort || "").toUpperCase() === STACK_UPDATED_AT_SORT_KEY
+      STACK_ONLY_SORT_KEYS.has(String(selectedSort || "").toUpperCase())
     ) {
       sortStore.selectedSort = "DATE";
     }
@@ -698,6 +705,7 @@ const GB_SORT_ICON_MAP = {
   CHARACTER_LIKENESS: "mdi-account-search",
   LIKENESS_GROUPS: "mdi-layers",
   STACK_UPDATED_AT: "mdi-layers-edit",
+  STACK_SIZE: "mdi-layers-triple",
 };
 
 function gbGetSortIcon(value) {

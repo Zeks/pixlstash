@@ -1943,7 +1943,7 @@ def register_routes(router, server):
             None,
             description="Sort mechanism. One of: DATE, IMPORTED_AT, SCORE, "
             "SMART_SCORE, IMAGE_SIZE, TEXT_CONTENT, CHARACTER_LIKENESS, "
-            "RANDOM. Omit for natural (id) order.",
+            "RANDOM, STACK_SIZE. Omit for natural (id) order.",
             examples=["DATE"],
         ),
         descending: bool = Query(
