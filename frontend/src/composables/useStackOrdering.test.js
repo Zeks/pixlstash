@@ -462,6 +462,12 @@ describe("useStackOrdering: making a stack while the grid streams in (#3417)", (
     expect(refetch).toHaveBeenCalledWith({ force: true, preserveScroll: true });
   });
 
+  it("still refetches under the stack-size sort, which moves the stack", async () => {
+    useSortStore().selectedSort = "STACK_SIZE";
+    const { refetch } = await stackOf([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    expect(refetch).toHaveBeenCalledWith({ force: true, preserveScroll: true });
+  });
+
   it("still refetches under the likeness sort, which the write re-ranks", async () => {
     useSortStore().selectedSort = "LIKENESS_GROUPS";
     const { refetch } = await stackOf([{ id: 1 }, { id: 2 }, { id: 3 }]);

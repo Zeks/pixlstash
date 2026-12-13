@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from enum import Enum, auto, IntEnum
-from sqlalchemy import Float, Index, String, desc, func, or_, text
+from sqlalchemy import Float, Index, Integer, String, desc, func, or_, text
 from sqlalchemy.orm import aliased, load_only, selectinload
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.types import LargeBinary
@@ -31,6 +31,7 @@ from .entity_project import (
     picture_set_in_project,
 )
 from .face import Face
+from .operation import TARGET_PICTURE
 from .picture_project import PictureProjectMember
 from .picture_set import PictureSet, PictureSetMember
 from .picture_stack import PictureStack
@@ -139,10 +140,71 @@ def _stack_size_order(query, descending: bool, scope=None):
     return query
 
 
+def _last_metadata_edit_order(query, descending: bool):
+    """Order rows by when each picture's metadata was last edited.
+
+    "Last edited" is not a column on ``picture``: the append-only
+    ``operation`` log - DAM 1.2's undo/redo substrate - is the audit trail
+    of every user-visible metadata change (tags, caption, score, favourite,
+    set / project / character membership, stacking, the scrapheap), and the
+    sort reads that log directly instead of mirroring it into a stored
+    column, so the grid's order and the undo history can never disagree.
+    The log's ``target_ids`` is a JSON list of picture ids, so the
+    per-picture maximum is derived by expanding every log row with
+    ``json_each`` in one grouped pass - the same derived-table shape
+    :func:`_stack_size_order` uses - which the outer query probes through
+    the join, at most one row per picture and cannot duplicate it.
+
+    The cost is one scan of the operation log per listing query that uses
+    this sort. That is the price of deriving the value instead of storing
+    it: a bulk edit is one log row however many pictures it names, and the
+    order cannot drift from what the log records.
+
+    A picture no operation has ever targeted has no row in the derived
+    table and reads NULL through the outer join. SQLite sorts NULL below
+    every value, so never-edited pictures land at the far end of a
+    descending (newest-first) order and the near end of an ascending one -
+    the same NULL behaviour as the nullable column sorts (``created_at``,
+    ``imported_at``). Ties break on ``picture.id``, as everywhere else.
+
+    The lifecycle markers (``status`` / ``undone_at``) take no part: an
+    undone operation keeps its recorded ``created_at``, so a picture whose
+    last edit was undone still reads as edited at the time of that edit.
+    """
+    # The lateral expansion is raw SQL: SQLAlchemy's compiler lints the typed
+    # form (a table-valued function beside the table it correlates with) as a
+    # cartesian product, and ``json_each(operation.target_ids)`` is a
+    # correlated table-valued reference SQLite accepts but the linter cannot
+    # see as a join. ``services/workflow_library_service.py`` and
+    # ``hub/workflows.py`` spell the same shape in raw SQL for the same
+    # reason. The column specs give the outer query typed ``.c`` access.
+    last_edits = (
+        text(
+            "SELECT je.value AS picture_id, MAX(o.created_at) AS last_edited "
+            "FROM operation o, json_each(o.target_ids) je "
+            f"WHERE o.target_type = '{TARGET_PICTURE}' "
+            "GROUP BY je.value"
+        )
+        .columns(
+            Column("picture_id", Integer),
+            Column("last_edited", UTCDateTime),
+        )
+        .subquery("last_metadata_edits")
+    )
+    query = query.outerjoin(last_edits, last_edits.c.picture_id == Picture.id)
+    last_edited = last_edits.c.last_edited
+    query = query.order_by(
+        last_edited.desc() if descending else last_edited.asc(),
+        Picture.id.desc() if descending else Picture.id.asc(),
+    )
+    return query
+
+
 class SortMechanism:
     class Keys(Enum):
         DATE = auto()
         IMPORTED_AT = auto()
+        USER_UPDATED_AT = auto()
         SCORE = auto()
         CHARACTER_LIKENESS = auto()
         LIKENESS_GROUPS = auto()
@@ -161,6 +223,10 @@ class SortMechanism:
         Keys.IMPORTED_AT: {
             "field": "imported_at",
             "description": "Date Imported",
+        },
+        Keys.USER_UPDATED_AT: {
+            "field": None,  # Special case, orders through the operation log
+            "description": "Last Edited",
         },
         Keys.SCORE: {
             "field": "score",
@@ -1489,6 +1555,11 @@ class Picture(LibraryScoped, table=True):
                     changed_at.desc() if sort_mech.descending else changed_at.asc(),
                     cls.id.desc() if sort_mech.descending else cls.id.asc(),
                 )
+            elif sort_mech.key == SortMechanism.Keys.USER_UPDATED_AT:
+                # A per-picture sort over the operation log: the picture whose
+                # metadata was edited last leads; pictures no operation has ever
+                # targeted sort after every edited one when descending.
+                query = _last_metadata_edit_order(query, sort_mech.descending)
             elif sort_mech.key == SortMechanism.Keys.STACK_SIZE:
                 # Order by how many live pictures share each row's stack, the
                 # same count the grid's stack badge renders. Loose pictures
@@ -1858,6 +1929,10 @@ class Picture(LibraryScoped, table=True):
                     changed_at.desc() if sort_mech.descending else changed_at.asc(),
                     Picture.id.desc() if sort_mech.descending else Picture.id.asc(),
                 )
+            elif sort_mech.key == SortMechanism.Keys.USER_UPDATED_AT:
+                # As in `find`: the per-picture maximum of the operation log's
+                # recorded times, through one derived table.
+                query = _last_metadata_edit_order(query, sort_mech.descending)
             elif sort_mech.key == SortMechanism.Keys.STACK_SIZE:
                 # As in `find`: order by the live-member count of each row's
                 # stack, the number the grid's stack badge renders.

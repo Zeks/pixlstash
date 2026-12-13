@@ -696,6 +696,7 @@ const gbStackThresholdModel = computed({
 const GB_SORT_ICON_MAP = {
   DATE: "mdi-calendar",
   IMPORTED_AT: "mdi-calendar-import",
+  USER_UPDATED_AT: "mdi-pencil",
   SMART_SCORE: "mdi-brain",
   SCORE: "mdi-star",
   NAME: "mdi-sort-alphabetical",

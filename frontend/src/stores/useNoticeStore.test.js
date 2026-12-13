@@ -558,3 +558,45 @@ describe("useNoticeStore - explicit timeout outranks the action rule (§6 rule 1
     expect(store.notices).toEqual([]);
   });
 });
+
+// The owner's Lightbox ruling: while the Lightbox is open, NOTHING floats over
+// its filmstrip. The suppression is a rendering decision - `NoticeHost.vue`
+// hides its whole stack while `store.lightboxOpen` is true - so the queue and
+// its timers keep behaving exactly as the spec describes, whatever the lightbox
+// does. These pin the flag; the hiding itself is pinned in NoticeHost.test.js.
+describe("useNoticeStore - the Lightbox ruling (the flag)", () => {
+  it("mirrors the lightbox's open state", () => {
+    const store = useNoticeStore();
+    expect(store.lightboxOpen).toBe(false);
+    store.setLightboxOpen(true);
+    expect(store.lightboxOpen).toBe(true);
+    store.setLightboxOpen(false);
+    expect(store.lightboxOpen).toBe(false);
+  });
+
+  it("coerces the flag, so a stray undefined does not open the ruling", () => {
+    const store = useNoticeStore();
+    store.setLightboxOpen(undefined);
+    expect(store.lightboxOpen).toBe(false);
+    store.setLightboxOpen(1);
+    expect(store.lightboxOpen).toBe(true);
+  });
+
+  it("queues every notice regardless of the flag: suppression is at the host", () => {
+    // The queue is not the surface. A notice raised under the overlay is timed
+    // and stored as ever; the host simply does not draw it while the overlay is
+    // up, and draws whatever is still live when the overlay closes.
+    const store = useNoticeStore();
+    store.setLightboxOpen(true);
+    store.success("Favourited. It is now the cover of this stack.", {
+      key: "favourite-cover",
+    });
+    store.warning("3 selected pictures are in locked sets.", {
+      key: "tags-locked-skipped",
+    });
+    expect(store.notices.map((n) => n.key)).toEqual([
+      "favourite-cover",
+      "tags-locked-skipped",
+    ]);
+  });
+});
