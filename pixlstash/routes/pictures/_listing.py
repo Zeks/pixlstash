@@ -1075,6 +1075,14 @@ def select_pictures_for_listing(
         logger.error(f"Invalid sort mechanism: {sort} - {ve}")
         raise HTTPException(status_code=400, detail=str(ve))
 
+    # The RANDOM shuffle lists every picture as a row of its own: stack
+    # members join the grid as tiles in their own right instead of being
+    # collapsed behind the cover. The leaders-only collapse is lifted for
+    # this sort alone - the same rule the scrapheap applies below: a view
+    # whose point is the individual picture never collapses stacks.
+    if sort_mech is not None and sort_mech.key == SortMechanism.Keys.RANDOM:
+        stack_leaders_only = False
+
     guest_session_id = getattr(request.state, "guest_session_id", None)
     guest_token_public_id = (
         getattr(request.state, "token_public_id", None) if guest_session_id else None

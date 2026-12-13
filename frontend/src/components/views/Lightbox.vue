@@ -1508,6 +1508,7 @@ import { useOperationStore } from "../../stores/useOperationStore";
 import { useProjectStore } from "../../stores/useProjectStore";
 import { useSearchStore } from "../../stores/useSearchStore";
 import { useSidebarStore } from "../../stores/useSidebarStore";
+import { useSortStore } from "../../stores/useSortStore";
 import { useUserPrefsStore } from "../../stores/useUserPrefsStore";
 import {
   normalizeWheelDelta,
@@ -1584,6 +1585,7 @@ import { errorDetail } from "../../utils/apiError";
 // Failures report through the notice surface instead of a blocking native
 // alert() (docs/design/notice-surface.md §1).
 const noticeStore = useNoticeStore();
+const sortStore = useSortStore();
 const runDialogStore = useRunDialogStore();
 // Undo/redo is the same stack the grid uses. The lightbox's own narration pill
 // (`LightboxActionReceipt`) is suppressed by the owner's ruling - nothing
@@ -2879,6 +2881,13 @@ function buildLightboxExpandedStackImages(stackId, fallbackItem, stackCount) {
 
 function collapseLightboxStackImages(images) {
   if (!Array.isArray(images) || images.length === 0) return [];
+  // The RANDOM shuffle's filmstrip walks the grid's own order: every
+  // picture, stack members included, is an entry of its own. Folding
+  // here would re-collapse what the grid deliberately spread out, and
+  // would put the strip back into stack order the view is not in.
+  if (String(sortStore.selectedSort || "").trim().toUpperCase() === "RANDOM") {
+    return images;
+  }
   const counts = new Map();
   for (const img of images) {
     const stackId = getPictureStackId(img);
@@ -5976,14 +5985,22 @@ const filmstripMenuView = computed(() => {
   const many = count > 1;
   const noun = mediaActionInfo(filmstripRow(menu.ids[0]))?.noun || "picture";
   const pictures = many ? `${count} pictures` : noun;
-  // A stack shut in the strip shows its cover alone, and the grid's delete
-  // takes every member of it: say so in the count.
-  const doomed = menu.ids.reduce((sum, id) => {
+  // The server merges a shut stack whole when stacking (stack-atomic), in
+  // every sort mode alike: say that in the Stack row's count.
+  const stackDoomed = menu.ids.reduce((sum, id) => {
     const row = filmstripRow(id);
     const stackId = getPictureStackId(row);
     const shut = stackId && !lightboxExpandedStackIds.value.has(stackId);
     return sum + (shut ? Math.max(1, getLightboxStackCount(row)) : 1);
   }, 0);
+  // What Delete takes: a shut stack's every member, as the grid's delete
+  // widens - except under the RANDOM shuffle, whose strip lists every member
+  // as a row of its own and whose delete takes exactly the picks.
+  const randomSort =
+    String(sortStore.selectedSort || "").trim().toUpperCase() === "RANDOM";
+  const doomed = randomSort ? count : stackDoomed;
+  const stackDoomedPictures =
+    stackDoomed > 1 ? `${stackDoomed} pictures` : noun;
   const doomedPictures = doomed > 1 ? `${doomed} pictures` : noun;
   return {
     heading: menu.picked
@@ -5993,7 +6010,7 @@ const filmstripMenuView = computed(() => {
     compareReason: filmstripCompareReasonFor(menu.ids),
     saveLabel: `Save ${pictures}`,
     // The server merges a shut stack whole, so count its members too.
-    stackLabel: doomed > 1 ? `Stack ${doomedPictures}` : "Stack",
+    stackLabel: stackDoomed > 1 ? `Stack ${stackDoomedPictures}` : "Stack",
     stackReason: filmstripStackReasonFor(menu.ids),
     // "Delete unrated" only makes sense on a picture of a stack: it prunes
     // that stack's members carrying no stars and no heart. A loose picture

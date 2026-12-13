@@ -4375,6 +4375,11 @@ async function deleteSelected(
   // holds only leaders, so we refetch to bring the promoted leader/members back.
   let deletedExpandedStackLeader = false;
   if (!isScrapheapSelection) {
+    // The RANDOM shuffle lists every stack member as a tile of its own, so a
+    // delete here acts on the selection alone: a stacked picture's stack is
+    // never taken whole behind its back, the same rule the listing applies.
+    const randomSort =
+      String(sortStore.selectedSort || "").trim().toUpperCase() === "RANDOM";
     const imageById = new Map(
       (allGridImages.value || [])
         .filter((img) => img && img.id != null)
@@ -4390,6 +4395,7 @@ async function deleteSelected(
       if (
         !stackId ||
         exactIds ||
+        randomSort ||
         expandedStackIds.value.has(stackId) ||
         expandedStacks?.has(stackId)
       ) {
