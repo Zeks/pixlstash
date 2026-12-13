@@ -39,3 +39,31 @@ describe("NoticeHost badge", () => {
     );
   });
 });
+
+// The owner's Lightbox ruling: while the overlay is up, nothing floats over its
+// filmstrip, so the host draws no card at all - every key, every level. The
+// queue keeps its own behaviour (pinned in useNoticeStore.test.js); this is the
+// drawing half of the ruling.
+describe("NoticeHost - the Lightbox ruling", () => {
+  it("draws no card while the lightbox is open, and every card again after", async () => {
+    const store = useNoticeStore();
+    store.success("Favourited. It is now the cover of this stack.", {
+      key: "favourite-cover",
+      timeout: 0,
+    });
+    const wrapper = mount(NoticeHost);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll(".notice-card")).toHaveLength(1);
+
+    store.setLightboxOpen(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll(".notice-card")).toHaveLength(0);
+    // Suppressed in the drawing, not in the queue: the notice is still stored
+    // and timed, so whatever is live when the overlay closes is drawn again.
+    expect(store.notices).toHaveLength(1);
+
+    store.setLightboxOpen(false);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll(".notice-card")).toHaveLength(1);
+  });
+});

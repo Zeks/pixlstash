@@ -895,6 +895,10 @@ watch(
 // modifier there so a white card does not read as foreign chrome (§2.5).
 const lightboxOpen = ref(false);
 const noticeOnDark = computed(() => lightboxOpen.value);
+// …and the store hides its whole floating surface while it is up (the
+// owner's ruling: nothing floats over the filmstrip). The grid is the only
+// source of the flag, via `update:lightbox-open`.
+watch(lightboxOpen, (isOpen) => noticeStore.setLightboxOpen(isOpen));
 // The detached Lightbox (#3331). In its own window the grid's sidebar is not
 // drawn: the Lightbox covers the rest. In the main window the rail is told
 // which picture is out there, so it does not show that picture twice.
