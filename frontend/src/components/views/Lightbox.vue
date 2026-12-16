@@ -204,6 +204,19 @@
         >
           <span class="zoom-btn-label">{{ zoomButtonLabel }}</span>
         </AppBarButton>
+        <!-- This fork: the shared zoom core keeps a zoomed scale across
+             picture switches; this tick puts that back. Unticked (default)
+             every switch opens fitted. Session-only, as the tick above is. -->
+        <AppBarButton
+          class="lightbox-keep-zoom-btn"
+          :icon="
+            keepZoomOnSwitch ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'
+          "
+          :active="keepZoomOnSwitch"
+          :aria-pressed="keepZoomOnSwitch ? 'true' : 'false'"
+          tooltip="Keep zoom on picture switch (unticked: each new picture opens fitted)"
+          @click.stop="keepZoomOnSwitch = !keepZoomOnSwitch"
+        />
         <!-- Full screen (F): the real one, title bar and sidebar gone. In it
              this bar comes down from the top edge and ends in the way out. -->
         <AppBarButton
@@ -2049,6 +2062,11 @@ watch(open, (isOpen) => {
 // video ride on.
 const zoom = useWheelZoom({ floorPolicy: "rest" });
 const zoomAnnouncement = zoom.announcement;
+// This fork: the zoom core is a shared surface and deliberately KEEPS a
+// zoomed scale across re-measures, so a switch to the next picture lands
+// already scaled. Ticked, that shared behavior stands; unticked (the
+// default) every switch lands fitted. Session-only: no user pref, no DB.
+const keepZoomOnSwitch = ref(false);
 const isPanning = ref(false);
 const lastPointer = ref({ x: 0, y: 0 });
 const lightboxExpandedStackIds = ref(new Set());
@@ -7049,6 +7067,10 @@ watch(
   () => image.value?.id,
   (newId) => {
     if (newId) {
+      // The reader moved to a different picture: unless the keep-zoom tick
+      // stands (the shared surface's behavior), the new picture opens fitted
+      // - the previous picture's zoom is not a property of this one.
+      if (!keepZoomOnSwitch.value) zoom.reset();
       lightboxDims.value = {
         width: 1,
         height: 1,

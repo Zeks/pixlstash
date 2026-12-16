@@ -845,6 +845,9 @@ describe("Lightbox wheel - zoom or browse", () => {
     const before = src(wrapper);
     await wheel(wrapper, { deltaY: 100 });
     expect(src(wrapper)).not.toBe(before);
+    // This fork: a switch resets the zoom; the new picture lands fitted
+    // once it has painted (load + geometry).
+    await measure(wrapper);
     expect(zoomLabel(wrapper)).toBe("50%");
   });
 
@@ -862,6 +865,7 @@ describe("Lightbox wheel - zoom or browse", () => {
     const before = src(wrapper);
     await wheel(wrapper, { deltaX: 100, deltaY: 0, shiftKey: true });
     expect(src(wrapper)).not.toBe(before);
+    await measure(wrapper);
     expect(zoomLabel(wrapper)).toBe("50%");
   });
 
@@ -870,6 +874,7 @@ describe("Lightbox wheel - zoom or browse", () => {
     const before = src(wrapper);
     await wheel(wrapper, { deltaY: 100, altKey: true });
     expect(src(wrapper)).not.toBe(before);
+    await measure(wrapper);
     expect(zoomLabel(wrapper)).toBe("50%");
   });
 
@@ -899,5 +904,37 @@ describe("Lightbox wheel - zoom or browse", () => {
     await wheel(wrapper, { deltaY: 60, shiftKey: true });
     now.mockRestore();
     expect(src(wrapper)).toBe(before);
+  });
+});
+
+// This fork: the shared zoom core KEEPS a zoomed scale across re-measures, so
+// the next picture would open already scaled. The topbar tick stands that
+// shared behavior back; unticked (the default) every switch lands fitted.
+describe("Lightbox switch - the zoom reset (fork)", () => {
+  it("unticked: a zoomed switch lands fitted, not scaled", async () => {
+    const wrapper = await openMeasured();
+    press("z"); // 100%
+    await wrapper.vm.$nextTick();
+    expect(zoomLabel(wrapper)).toBe("100%");
+
+    wrapper.vm.setLightboxImageById(8);
+    await flush();
+    // The previous picture's 100% is gone before the new one has painted.
+    expect(zoomLabel(wrapper)).toBe("");
+    await measure(wrapper);
+    expect(zoomLabel(wrapper)).toBe("50%");
+  });
+
+  it("ticked: the shared keep-zoom behavior stands", async () => {
+    const wrapper = await openMeasured();
+    await wrapper.find(".lightbox-keep-zoom-btn").trigger("click");
+    press("z"); // 100%
+    await wrapper.vm.$nextTick();
+
+    wrapper.vm.setLightboxImageById(8);
+    await flush();
+    // Same natural size, so the zoomed scale reclamps right where it stood.
+    await measure(wrapper);
+    expect(zoomLabel(wrapper)).toBe("100%");
   });
 });
