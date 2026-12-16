@@ -442,6 +442,9 @@
                   @error="deletePreview = null"
                 />
                 <template v-else>
+                  <!-- fetchpriority: the on-screen picture outranks the
+                       neighbour prefetches the load handler starts; async
+                       decode keeps a slow paint off the main thread. -->
                   <img
                     v-if="fullImageSrc && !fullImageError"
                     :key="fullImageSrc"
@@ -449,6 +452,8 @@
                     :src="fullImageSrc"
                     :alt="image.description || 'Full Image'"
                     class="lightbox-img"
+                    fetchpriority="high"
+                    decoding="async"
                     :draggable="!isZoomed"
                     @dragstart="handleMediaDragStart"
                     @load="handleFullImageLoad"
@@ -3056,6 +3061,7 @@ function prefetchFilmstripStackMembers(item) {
   if (!stackId) return;
   void ensureLightboxStackMembersLoaded(stackId, item);
 }
+
 
 // ── Make cover / Move earlier / Move later ──────────────────────────────────
 // The lightbox keeps its own copy of each stack (the filmstrip is frozen while
@@ -6425,6 +6431,10 @@ function handleFullImageLoad(event) {
   if (mediaEventSrc(event) !== fullImageSrc.value) return;
   fullImageErrorSrc.value = "";
   updateLightboxDims();
+  // The picture on screen has painted: its neighbours are warmed too (the id
+  // watcher already asked, this re-asks in case the URL moved since, e.g. an
+  // orientation backfill).
+  preloadAdjacentImages();
 }
 
 function handleFullImageError(event) {
@@ -6978,30 +6988,50 @@ async function handleCreatePersonSaved(savedCharacter) {
   emit("character-created");
 }
 
-// Keep preload Image objects alive so the browser doesn't discard the
-// in-flight requests. Replaced on every navigation.
-let _preloadImages = [];
+// The stage shows the ORIGINAL file, so a first view of each picture is a
+// cold fetch plus a full decode before the browser can paint it - that is the
+// half-second-plus every lightbox step feels. The filmstrip's thumbs are
+// separate small files and do none of that work for the stage. So while the
+// reader is on one picture, warm the browser's HTTP cache with the pictures
+// around it in the navigation list: a step then costs the decode only.
+// `buildFullImageSrc` yields "" for a video or an unformat row, which skips
+// it (a video plays; it is not pre-requested by the gigabyte); the Set makes
+// a URL already warmed a no-op; and the `?v=` buster keeps each file version
+// on its own URL, so a turned file is warmed again under the new URL.
+const NEIGHBOR_PREFETCH_RADIUS = 3;
+const preloadedFullImageUrls = new Set();
+// The probes stay referenced: an unreferenced Image can have its in-flight
+// request discarded before it lands.
+const preloadProbes = [];
 
 function preloadAdjacentImages() {
-  const images = filmstripImages.value;
-  if (!images.length || !image.value) return;
-  const idx = filmstripIndexById.value.get(String(image.value.id)) ?? -1;
-  if (idx === -1) return;
-  const candidates = [];
-  if (idx + 1 < images.length) candidates.push(images[idx + 1]);
-  if (idx - 1 >= 0) candidates.push(images[idx - 1]);
-  _preloadImages = candidates.flatMap((img) => {
-    // Only preload still images - video files are large; let the browser
-    // fetch them on demand rather than pre-requesting gigabytes of video.
-    if (isSupportedVideoFile(getLightboxFormat(img))) return [];
-    const url = appendShareToken(
-      buildMediaUrl({ backendUrl: backendUrl.value, image: img }),
-    );
-    if (!url) return [];
-    const probe = new Image();
-    probe.src = url;
-    return [probe];
-  });
+  const images = getLightboxImageList();
+  if (!Array.isArray(images) || !images.length || !image.value) return;
+  const currentId = image.value.id;
+  const at = images.findIndex(
+    (img) => img?.id != null && String(img.id) === String(currentId),
+  );
+  if (at === -1) return;
+  // Nearest first: the clicks land nearest.
+  for (let offset = 1; offset <= NEIGHBOR_PREFETCH_RADIUS; offset += 1) {
+    for (const idx of [at + offset, at - offset]) {
+      const img = images[idx];
+      if (!img?.id || String(img.id) === String(currentId)) continue;
+      if (pendingDeletes.value.has(String(img.id))) continue;
+      const url = buildFullImageSrc(img);
+      if (!url || preloadedFullImageUrls.has(url)) continue;
+      // The Set is a "do not request twice" guard, not a ledger: past this
+      // many warmed URLs the bookkeeping costs more than one redundant 304.
+      if (preloadedFullImageUrls.size > 500) {
+        preloadedFullImageUrls.clear();
+        preloadProbes.length = 0;
+      }
+      preloadedFullImageUrls.add(url);
+      const probe = new Image();
+      probe.src = url;
+      preloadProbes.push(probe);
+    }
+  }
 }
 
 const comfyMetadata = ref(null);
