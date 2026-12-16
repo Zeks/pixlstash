@@ -3705,6 +3705,14 @@ watch(
   },
 );
 
+// The lightbox's quick-tag keys: one bare press assigns the tag, no field, no
+// Enter. A Map, as the paint toolbox's keys are: the whole gesture is the
+// data, so another quick tag is one more entry here.
+const QUICK_TAG_KEYS = new Map([
+  ["q", "styleX"],
+  ["r", "fudge"],
+]);
+
 function handleKeydown(e) {
   if (!open.value) return;
   // A menu over the lightbox takes its own Escape: the title bar's, which sits
@@ -4017,13 +4025,17 @@ function handleKeydown(e) {
     e.preventDefault();
     showNextImage();
   } else if (
-    (e.key === "Delete" || e.key === "Backspace") &&
+    (e.key === "Delete" ||
+      e.key === "Backspace" ||
+      e.key === "x" ||
+      e.key === "X") &&
     !e.ctrlKey &&
     !e.metaKey &&
     !e.altKey
   ) {
-    // The context menu's Delete, as in the grid. The grid decides what a
-    // held key may do (one delete at a time, never a repeat in the Scrapheap).
+    // The context menu's Delete, as in the grid: Delete, Backspace and X all
+    // delete the open picture. The grid decides what a held key may do (one
+    // delete at a time, never a repeat in the Scrapheap).
     if (!isReadOnly.value && image.value?.id != null) {
       e.preventDefault();
       emit("delete-picture", image.value, { repeat: e.repeat });
@@ -4076,6 +4088,22 @@ function handleKeydown(e) {
       e.preventDefault();
       beginTagEntry();
     }
+  } else if (
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.repeat &&
+    QUICK_TAG_KEYS.has(e.key.toLowerCase())
+  ) {
+    // A quick-tag key (Q: styleX, R: fudge): the open picture gets its tag
+    // in one press, the same add-the-tag gesture as typing the tag in the
+    // field (one undo step, chips and counts re-read after it lands). Bare
+    // only - a chord is the browser's or the system's.
+    if (!isReadOnly.value && image.value?.id != null) {
+      e.preventDefault();
+      void railPictureRef
+        .value?.addTags?.([QUICK_TAG_KEYS.get(e.key.toLowerCase())]);
+    }
   } else if (isEditKey(e) && editTabOffered.value) {
     // On the Edit tab E is the Eraser (handlePaintKey, above).
     e.preventDefault();
@@ -4092,16 +4120,6 @@ function handleKeydown(e) {
     !e.altKey
   ) {
     toggleFavourite();
-  } else if (
-    (e.key === "x" || e.key === "X") &&
-    !e.ctrlKey &&
-    !e.metaKey &&
-    !e.altKey &&
-    !e.repeat
-  ) {
-    // X marks the picture on screen: the same temporary dot a double-click on
-    // its filmstrip thumb places. Bare only - Ctrl+X is the browser's Cut.
-    toggleFilmstripMark(image.value);
   }
 }
 

@@ -712,6 +712,8 @@ defineExpose({
   tagsEditing: computed(() => Boolean(tagsRef.value?.editing)),
   /** Ctrl+V: the copied tags onto this picture. */
   pasteTags: () => tagsRef.value?.pasteClipboard(),
+  /** Q in the lightbox: the quick tag(s) onto this picture. */
+  addTags: (tags) => tagsRef.value?.addTags?.(tags),
   focusPencil: () => pencilRef.value?.focus(),
   /** A row of the open faces panel (back from the new-person dialog). */
   focusFaceRow: (key) => facesPanelRef.value?.focusRow(key),

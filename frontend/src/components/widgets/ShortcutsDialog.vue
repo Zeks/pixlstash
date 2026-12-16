@@ -199,6 +199,18 @@ const open = computed(() => props.modelValue);
           <td>Add tag</td>
         </tr>
         <tr :class="{ 'shortcut-disabled': isReadOnly }">
+          <td><kbd>Q</kbd></td>
+          <td>Tag the open picture "styleX"</td>
+        </tr>
+        <tr :class="{ 'shortcut-disabled': isReadOnly }">
+          <td><kbd>R</kbd></td>
+          <td>Tag the open picture "fudge"</td>
+        </tr>
+        <tr :class="{ 'shortcut-disabled': isReadOnly }">
+          <td><kbd>X</kbd></td>
+          <td>Delete the open picture, as Delete does</td>
+        </tr>
+        <tr :class="{ 'shortcut-disabled': isReadOnly }">
           <td><kbd>E</kbd></td>
           <td>Open the Edit tab (on it, with ComfyUI: Eraser)</td>
         </tr>

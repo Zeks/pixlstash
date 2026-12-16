@@ -1,8 +1,8 @@
 // The filmstrip's temporary marker: a double-click on a thumb places a small
-// coloured dot in its top-right corner, and X places the same dot on the
-// picture on screen; another double-click, or another X, takes it away, and
+// coloured dot in its top-right corner; another double-click takes it away, and
 // the lightbox's close clears every mark - a reading aid for this session
-// only, never stored.
+// only, never stored. X in the lightbox deletes the picture on screen (as
+// Delete does), so the dot is the double-click's alone.
 
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 
@@ -123,41 +123,29 @@ describe("the filmstrip's temporary mark", () => {
     expect(marks(wrapper)).toHaveLength(0);
   });
 
-  it("toggles the dot on the picture on screen with X", async () => {
+  it("deletes the picture on screen with X, as Delete does", async () => {
     const wrapper = await openLightbox();
     const pressX = (init) =>
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "x", ...init }));
     pressX();
     await flush();
-    expect(marks(wrapper)).toHaveLength(1);
-    // The dot sits on the picture on screen's own thumb.
-    expect(
-      wrapper.find(".filmstrip-thumb--active").find(".filmstrip-mark-dot").exists(),
-    ).toBe(true);
-    // Ctrl+X is the browser's Cut, not a marker: the bare press's dot stays.
+    expect(wrapper.emitted("delete-picture")).toHaveLength(1);
+    // Ctrl+X is the browser's Cut, not a delete: it changes nothing.
     pressX({ ctrlKey: true });
     await flush();
-    expect(marks(wrapper)).toHaveLength(1);
-    pressX();
-    await flush();
-    expect(marks(wrapper)).toHaveLength(0);
+    expect(wrapper.emitted("delete-picture")).toHaveLength(1);
   });
 
-  it("marks the picture X follows to, not the one it left", async () => {
+  it("X deletes the picture the arrows follow to, not the one it left", async () => {
     const wrapper = await openLightbox();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
     await flush();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }));
     await flush();
-    expect(marks(wrapper)).toHaveLength(1);
-    const active = wrapper.find(".filmstrip-thumb--active");
-    expect(active.find(".filmstrip-mark-dot").exists()).toBe(true);
-    expect(
-      wrapper
-        .findAll(".filmstrip-thumb")[0]
-        .find(".filmstrip-mark-dot")
-        .exists(),
-    ).toBe(false);
+    const deletes = wrapper.emitted("delete-picture");
+    expect(deletes).toHaveLength(1);
+    // The picture on screen after the step, not the one it left.
+    expect(deletes[0][0].id).toBe(5);
   });
 
   it("clears every mark when the lightbox closes", async () => {

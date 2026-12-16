@@ -1715,6 +1715,9 @@ defineExpose({
   pasteClipboard,
   /** The pictures' tags are still being read. */
   loading: tagDataLoading,
+  /** A host's one-press tag gesture (the lightbox's Q): add these tags to
+   *  every selected picture, one undo step, chips and counts re-read after. */
+  addTags: (tags) => addTagsToAll(tags),
 });
 </script>
 
