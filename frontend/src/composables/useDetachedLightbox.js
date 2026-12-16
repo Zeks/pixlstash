@@ -1,8 +1,11 @@
 import { nextTick, onMounted, onUnmounted, watch } from "vue";
 import { useLightboxWindowStore } from "../stores/useLightboxWindowStore";
+import { useSortStore } from "../stores/useSortStore";
 
-// Query keys about the lightbox rather than the view under it.
-const LIGHTBOX_ONLY_QUERY = ["overlay", "from", "window", "pair"];
+// Query keys about the lightbox rather than the view under it. `rseed` is the
+// main window's random-sort seed, carried so display 2 shuffles the same way
+// (see useAppConfig): about the shuffle, not about which view is under it.
+const LIGHTBOX_ONLY_QUERY = ["overlay", "from", "window", "pair", "rseed"];
 
 /** A route query without its lightbox keys: the view the grid shows. */
 export function viewQuery(query) {
@@ -47,6 +50,7 @@ export function useDetachedLightbox({
   runGridAction,
 }) {
   const store = useLightboxWindowStore();
+  const sortStore = useSortStore();
   store.connect();
   // Main window: the selection a display-2 cursor move made, which must not
   // be sent back as a new picture to show (a stack member selects its cover).
@@ -56,7 +60,14 @@ export function useDetachedLightbox({
   function display2Location(id) {
     const location = {
       path: route.path,
-      query: { ...viewQuery(route.query), overlay: String(id) },
+      query: {
+        ...viewQuery(route.query),
+        overlay: String(id),
+        // The main window's shuffle key, so display 2's filmstrip lists the
+        // pictures in the same order as this grid: the shared cursor then
+        // steps it like any other sort instead of teleporting it.
+        ...(sortStore.randomSeed != null ? { rseed: String(sortStore.randomSeed) } : {}),
+      },
     };
     const href = router.resolve({
       ...location,

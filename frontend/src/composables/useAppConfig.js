@@ -121,12 +121,22 @@ export function useAppConfig({
       }
       // The random shuffle's seed is in-memory only (rolled per toggle-on).
       // A config restored with sort=RANDOM after a restart must get a fresh
-      // one here, or the grid would fetch RANDOM with no seed.
+      // one here, or the grid would fetch RANDOM with no seed. The detached
+      // Lightbox window inherits the main window's seed through its URL
+      // (?rseed=) instead, so both windows list the shuffle in one order and
+      // the shared cursor steps the grid like any other sort.
       if (
         String(sortStore.selectedSort || "").toUpperCase() === "RANDOM" &&
         sortStore.randomSeed == null
       ) {
-        sortStore.randomSeed = Math.floor(Math.random() * 0x7fffffff);
+        const inherited = new URLSearchParams(window.location.search).get(
+          "rseed",
+        );
+        const rolled = Math.floor(Math.random() * 0x7fffffff);
+        sortStore.randomSeed =
+          inherited !== null && /^\d+$/.test(inherited)
+            ? Number(inherited) % 0x7fffffff
+            : rolled;
       }
       if (typeof cfg.show_keyboard_hint === "boolean")
         userPrefsStore.showKeyboardHint = cfg.show_keyboard_hint;
