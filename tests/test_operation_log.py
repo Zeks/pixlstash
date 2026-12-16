@@ -24,6 +24,10 @@ Covers the three things the design rests on:
    these tests exist to prevent.
 6. **Read cost** - the history lookups build only the row they act on, so undo,
    redo and the undo state do not grow with the length of the history.
+7. **The "Last Edited" sort** - the grid's ``USER_UPDATED_AT`` ordering reads
+   this log directly instead of a stored column: each picture's maximum
+   recorded time leads, never-edited pictures sit at the NULL end, equal times
+   break on picture id, and an undone edit still counts as an edit.
 """
 
 import gc
@@ -33,7 +37,7 @@ import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -2757,3 +2761,152 @@ def test_tag_summary_counts_past_the_bulk_fetch_cap(client, server):
     assert body["total"] == 252
     counts = {t["tag"]: t["count"] for t in body["tags"]}
     assert counts == {"output": 2, "night": 1}
+
+
+# ---------------------------------------------------------------------------
+# The "Last Edited" sort (USER_UPDATED_AT)
+# ---------------------------------------------------------------------------
+
+
+def _pin_last_edit_times(server, minutes_by_picture):
+    """Give each listed picture's newest log row an exact ``created_at``.
+
+    ``{picture_id: minutes after 2026-01-01 UTC}``. The sort orders each
+    picture by the MAX of its log rows' recorded times, and the recorded time
+    is the wall clock at write: two edits inside one test can share a clock
+    tick, and an exact order assertion must not race that. Rewriting the row
+    is the test's licence - the log is append-only for the *product*, and this
+    module already rewrites rows to set up states the product cannot produce
+    on demand (see ``_split_batch``).
+    """
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    def _write(session):
+        # Rows come id-ascending - the log's total order - so the last row
+        # seen for a picture is its newest.
+        newest_row_for = {}
+        for row in session.exec(select(Operation).order_by(Operation.id)).all():
+            for pid in json.loads(row.target_ids):
+                newest_row_for[int(pid)] = row.id
+        for pid, minutes in minutes_by_picture.items():
+            row = session.get(Operation, newest_row_for[int(pid)])
+            row.created_at = base + timedelta(minutes=minutes)
+            session.add(row)
+        session.commit()
+
+    server.vault.db.run_task(_write)
+
+
+def _listed_order(client, ids, **params):
+    """The listing's order restricted to *ids*, with the query params applied.
+
+    The module's shared vault outlives the test that uploaded to it, so the
+    assertion reads this test's pictures only; their relative order inside the
+    full listing is what the sort decides.
+    """
+    resp = client.get(f"{API}/pictures", params={"limit": 500, **params})
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+    pictures = payload["pictures"] if isinstance(payload, dict) else payload
+    wanted = set(ids)
+    return [int(pic["id"]) for pic in pictures if int(pic["id"]) in wanted]
+
+
+def test_last_edited_sort_orders_pictures_by_their_metadata_edits(client, server):
+    """The grid's "Last Edited" sort reads the operation log, not a column.
+
+    Three of the four pictures are edited in a known order and the fourth is
+    never touched. Descending leads with the newest edit and ends with the
+    never-edited picture (SQLite sorts NULL below every value); ascending
+    mirrors that, never-edited first. The dropdown's own contract - the
+    mechanism served by ``/sort_mechanisms`` - is pinned alongside.
+    """
+    first, second, third, untouched = [_upload(client) for _ in range(4)]
+
+    # Edit oldest-first, then pin the recorded times so the order is exact.
+    client.post(f"{API}/pictures/{third}/tags", json={"tag": "oldest"})
+    client.post(f"{API}/pictures/{second}/tags", json={"tag": "middle"})
+    client.post(f"{API}/pictures/{first}/tags", json={"tag": "newest"})
+    _pin_last_edit_times(server, {third: 0, second: 1, first: 2})
+
+    assert _listed_order(
+        client, [first, second, third, untouched],
+        sort="USER_UPDATED_AT", descending="true",
+    ) == [first, second, third, untouched]
+    assert _listed_order(
+        client, [first, second, third, untouched],
+        sort="USER_UPDATED_AT", descending="false",
+    ) == [untouched, third, second, first]
+
+    mechanisms = client.get(f"{API}/sort_mechanisms").json()
+    entry = next(m for m in mechanisms if m["key"] == "USER_UPDATED_AT")
+    assert entry["description"] == "Last Edited"
+
+
+def test_last_edited_sort_ties_break_on_picture_id(client, server):
+    """One bulk edit is one log row over every target: one instant, so ids order.
+
+    The bulk add records a single row naming all four pictures, so all four
+    read the same MAX(created_at). As everywhere else in the sort family,
+    equal values fall back to the picture id: descending lists the highest id
+    first, ascending the lowest.
+    """
+    ids = [_upload(client) for _ in range(4)]
+    resp = client.post(
+        f"{API}/pictures/tags/bulk_add",
+        json={"picture_ids": ids, "tag": "shared"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["count"] == 4
+
+    recorded = _operations(server, op_type="pictures.tags.bulk_add")
+    assert len(recorded) == 1
+    assert recorded[0]["target_ids"] == sorted(ids)
+
+    assert _listed_order(
+        client, ids, sort="USER_UPDATED_AT", descending="true"
+    ) == sorted(ids, reverse=True)
+    assert _listed_order(
+        client, ids, sort="USER_UPDATED_AT", descending="false"
+    ) == sorted(ids)
+
+
+def test_last_edited_sort_orders_the_unassigned_view_too(client, server):
+    """The unassigned view runs the same mechanism through find_unassigned."""
+    first, second, untouched = [_upload(client) for _ in range(3)]
+    client.post(f"{API}/pictures/{second}/tags", json={"tag": "older"})
+    client.post(f"{API}/pictures/{first}/tags", json={"tag": "newer"})
+    _pin_last_edit_times(server, {second: 0, first: 1})
+
+    assert _listed_order(
+        client, [first, second, untouched],
+        character_id="UNASSIGNED", sort="USER_UPDATED_AT", descending="true",
+    ) == [first, second, untouched]
+    assert _listed_order(
+        client, [first, second, untouched],
+        character_id="UNASSIGNED", sort="USER_UPDATED_AT", descending="false",
+    ) == [untouched, second, first]
+
+
+def test_an_undone_edit_still_makes_a_picture_read_as_edited(client, server):
+    """The lifecycle markers take no part in the sort - by design.
+
+    Undo flips the row's ``status`` in place; it never removes the row or its
+    ``created_at``. A picture whose only edit was undone therefore still reads
+    as edited at the time of that edit - ahead of a picture no operation has
+    ever targeted, in both directions.
+    """
+    edited_then_undone, untouched = _upload(client), _upload(client)
+    client.post(f"{API}/pictures/{edited_then_undone}/tags", json={"tag": "gone"})
+    assert client.post(f"{API}/operations/undo").status_code == 200
+    assert _tags(server, edited_then_undone) == []
+    assert [op["status"] for op in _operations(server)] == ["undone"]
+
+    assert _listed_order(
+        client, [edited_then_undone, untouched],
+        sort="USER_UPDATED_AT", descending="true",
+    ) == [edited_then_undone, untouched]
+    assert _listed_order(
+        client, [edited_then_undone, untouched],
+        sort="USER_UPDATED_AT", descending="false",
+    ) == [untouched, edited_then_undone]

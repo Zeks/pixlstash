@@ -56,8 +56,9 @@ vi.mock("../../api/operations", () => ({
 
 import { useOperationStore } from "../../stores/useOperationStore";
 
-// The receipt is deliberately NOT stubbed: the Escape guard and the hint
-// suppression are contracts between the two components.
+// The lightbox renders no receipt of its own any more (the owner's ruling:
+// nothing floats over its filmstrip), so there is no pill component to stub
+// here; the chrome-hint suppression below is still a contract with the store.
 const STUBS = {
   RailTags: true,
   LightboxFilmstrip: true,
@@ -224,16 +225,19 @@ describe("Lightbox - the undo binding", () => {
 });
 
 describe("Lightbox - the narration on this surface", () => {
-  it("renders the receipt in the lightbox's own chrome", async () => {
+  // The owner's ruling: nothing floats over the lightbox's filmstrip, so the
+  // lightbox renders NO receipt pill at all. The receipt still lives in the
+  // operation store - the grid's pill underneath is the only narration, and it
+  // is the one that carries the app-wide live region.
+  it("renders no receipt pill on this surface", async () => {
     const store = useOperationStore();
     const wrapper = await openLightbox();
     store.showReceipt(store.buildReceipt(op(), "did"));
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.find(".lightbox-receipt").exists()).toBe(true);
-    expect(wrapper.find(".lightbox-receipt .r-text").text()).toBe(
-      "Added tag 'portrait'",
-    );
+    expect(wrapper.find(".lightbox-receipt").exists()).toBe(false);
+    // Suppressed here, not lost: the store still holds the one receipt.
+    expect(store.receipt).not.toBeNull();
   });
 
   it("stands the chrome hint down while a receipt is up, and back after", async () => {
@@ -255,7 +259,8 @@ describe("Lightbox - the narration on this surface", () => {
   it("keeps the receipt through arrow navigation", async () => {
     // The receipt narrates an OPERATION, not a picture. Dismissing it on
     // navigation would remove the undo affordance exactly as the user walks
-    // away from the mistake.
+    // away from the mistake - and here it is the only narration, the grid pill
+    // being hidden while this surface is up.
     const store = useOperationStore();
     const wrapper = await openLightbox();
     store.showReceipt(store.buildReceipt(op(), "did"));
@@ -263,21 +268,7 @@ describe("Lightbox - the narration on this surface", () => {
 
     press("ArrowRight");
     await wrapper.vm.$nextTick();
-    expect(wrapper.find(".lightbox-receipt").exists()).toBe(true);
-  });
-
-  it("gives a keyboard user inside the pill an exit that is not closing the lightbox", async () => {
-    const store = useOperationStore();
-    const wrapper = await openLightbox();
-    store.showReceipt(store.buildReceipt(op(), "did"));
-    await wrapper.vm.$nextTick();
-
-    wrapper.find(".lightbox-receipt .r-btn").element.focus();
-    press("Escape");
-    await wrapper.vm.$nextTick();
-
-    expect(store.receipt).toBeNull();
-    expect(wrapper.emitted("close")).toBeFalsy();
+    expect(store.receipt).not.toBeNull();
   });
 
   it("closes the lightbox on Escape from anywhere else, receipt or not", async () => {

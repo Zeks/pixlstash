@@ -473,6 +473,8 @@ def test_get_sort_mechanisms():
         assert len(data) > 0
         stack_time = next(item for item in data if item["key"] == "STACK_UPDATED_AT")
         assert stack_time["description"] == "Recently changed stacks"
+        stack_size = next(item for item in data if item["key"] == "STACK_SIZE")
+        assert stack_size["description"] == "Stack Size"
     finally:
         server.close()
         temp_dir.cleanup()
@@ -493,6 +495,50 @@ def test_sort_stability():
         ids1 = [p["id"] for p in resp1.json()]
         ids2 = [p["id"] for p in resp2.json()]
         assert ids1 == ids2
+    finally:
+        server.close()
+        temp_dir.cleanup()
+        gc.collect()
+
+
+def test_sort_random_stable_per_seed():
+    temp_dir, client, server = _setup()
+    try:
+        # Enough distinct pictures that two different seeds sharing a full
+        # ordering would be a fluke (12! ways to order them).
+        for name in (
+            "Bad1.png",
+            "Bad2.png",
+            "Changed1.png",
+            "Changed2.png",
+            "Changed3.png",
+            "Reference1.png",
+            "Reference2.png",
+            "Reference3.png",
+            "TaggerTest.png",
+            "TaggerTest2.png",
+            "TaggerTest3.png",
+            "TaggerTest4.png",
+        ):
+            _upload_picture(client, name)
+
+        resp1 = client.get("/pictures?sort=RANDOM&seed=42")
+        assert resp1.status_code == 200
+        resp2 = client.get("/pictures?sort=RANDOM&seed=42")
+        assert resp2.status_code == 200
+
+        ids1 = [p["id"] for p in resp1.json()]
+        ids2 = [p["id"] for p in resp2.json()]
+        # The shuffle is stable for a seed (offset paging depends on it) ...
+        assert ids1 == ids2
+        # ... and a different seed shuffles differently.
+        resp3 = client.get("/pictures?sort=RANDOM&seed=43")
+        assert resp3.status_code == 200
+        assert [p["id"] for p in resp3.json()] != ids1
+
+        # The seed is validated like min/max score.
+        assert client.get("/pictures?sort=RANDOM&seed=-1").status_code == 422
+        assert client.get("/pictures?sort=RANDOM&seed=nope").status_code == 422
     finally:
         server.close()
         temp_dir.cleanup()

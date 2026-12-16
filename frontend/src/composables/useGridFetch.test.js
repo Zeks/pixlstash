@@ -233,6 +233,39 @@ describe("useGridFetch streaming path", () => {
     expect(grid.loadFoldsStacks.value).toBe(true);
   });
 
+  it("keeps the RANDOM shuffle unfolded, every stack member its own row", async () => {
+    getPictureCount.mockResolvedValue({ count: 2 });
+    streamPictures.mockResolvedValue({
+      pictures: [
+        { id: 1, stack_id: 7 },
+        { id: 2, stack_id: 7 },
+      ],
+      done: true,
+      next_offset: 2,
+    });
+    const { grid } = makeHarness({ selectedSort: "RANDOM" });
+
+    await grid.fetchAllGridImages({ force: true });
+
+    // The shuffle lists every picture individually (the backend lifts the
+    // leaders-only collapse for RANDOM), so the client-side fold must not
+    // re-fold what the server expanded.
+    expect(grid.loadFoldsStacks.value).toBe(false);
+  });
+
+  it("counts the shuffle's uncollapsed rows in the filter menu's base", () => {
+    const { grid } = makeHarness({ selectedSort: "RANDOM" });
+    const base = new URLSearchParams(grid.buildFilterCountBaseQuery());
+    expect(base.get("sort")).toBe("RANDOM");
+    // The seed only orders the rows; it cannot change the count.
+    expect(base.has("seed")).toBe(false);
+    // ...and with any other sort the base counts stacks as one again.
+    const other = makeHarness();
+    expect(
+      new URLSearchParams(other.grid.buildFilterCountBaseQuery()).has("sort"),
+    ).toBe(false);
+  });
+
   it("issues a singleton character fetch while a duplicate scan is running", async () => {
     getPictureCount.mockResolvedValue({ count: 1 });
     streamPictures.mockResolvedValue({

@@ -133,6 +133,119 @@ def test_unassigned_stack_leaders_support_recently_changed_sort(session):
     assert [pic.id for pic in found] == [newer_cover.id, older_cover.id]
 
 
+def test_stack_size_sort_orders_stacks_by_member_count(session):
+    two = _new_stack(session)
+    three = _new_stack(session)
+    five = _new_stack(session)
+    for stack_id, members in ((two, 2), (three, 3), (five, 5)):
+        for position in range(members):
+            _add_picture(session, stack_id=stack_id, stack_position=position)
+    loose_one = _add_picture(session)
+    loose_two = _add_picture(session)
+
+    biggest = Picture.find(
+        session,
+        stack_leaders_only=True,
+        stack_state="stacked",
+        sort_mech=SortMechanism(SortMechanism.Keys.STACK_SIZE, descending=True),
+    )
+    smallest = Picture.find(
+        session,
+        stack_leaders_only=True,
+        stack_state="stacked",
+        sort_mech=SortMechanism(SortMechanism.Keys.STACK_SIZE, descending=False),
+    )
+
+    # The collapsed grid contributes one leader per stack, biggest first ...
+    assert [pic.stack_id for pic in biggest] == [five, three, two]
+    assert [pic.stack_id for pic in smallest] == [two, three, five]
+    # ... and loose pictures are not stacks at all: they read as size 0 and
+    # sit at the far end of the descending order, the near end of the
+    # ascending one.
+    unfiltered_biggest = Picture.find(
+        session,
+        sort_mech=SortMechanism(SortMechanism.Keys.STACK_SIZE, descending=True),
+    )
+    assert [pic.id for pic in unfiltered_biggest[-2:]] == [loose_two.id, loose_one.id]
+    unfiltered_smallest = Picture.find(
+        session,
+        sort_mech=SortMechanism(SortMechanism.Keys.STACK_SIZE, descending=False),
+    )
+    assert [pic.id for pic in unfiltered_smallest[:2]] == [loose_one.id, loose_two.id]
+
+
+def test_stack_size_sort_counts_live_members_only(session):
+    # One live member beside three scrapheaped ones is a size-1 stack, not a
+    # size-4 one: the badge the grid renders counts live members, and the
+    # sort must agree with it. Without the stacked filter both rows are
+    # listed, so the order tells the two counts apart: counting deleted
+    # members would put the thin stack (4) ahead of the fat one (2).
+    thin = _new_stack(session)
+    _add_picture(session, stack_id=thin, stack_position=0)
+    for _ in range(3):
+        _add_picture(session, stack_id=thin, stack_position=1, deleted=True)
+    fat = _new_stack(session)
+    for position in range(2):
+        _add_picture(session, stack_id=fat, stack_position=position)
+
+    found = Picture.find(
+        session,
+        sort_mech=SortMechanism(SortMechanism.Keys.STACK_SIZE, descending=True),
+    )
+
+    assert [pic.stack_id for pic in found] == [fat, fat, thin]
+
+
+def test_stack_size_sort_counts_only_in_scope_members(session):
+    # A share link ranks a stack by the members it covers, so the scope flips
+    # the order: the four-member stack holds one covered picture, the
+    # two-member stack holds both of its covered ones.
+    small = _new_stack(session)
+    small_members = [
+        _add_picture(session, stack_id=small, stack_position=position)
+        for position in range(2)
+    ]
+    big = _new_stack(session)
+    big_members = [
+        _add_picture(session, stack_id=big, stack_position=position)
+        for position in range(4)
+    ]
+
+    unscoped = Picture.find(
+        session,
+        sort_mech=SortMechanism(SortMechanism.Keys.STACK_SIZE, descending=True),
+    )
+    assert [pic.stack_id for pic in unscoped] == [big] * 4 + [small] * 2
+
+    covered = {small_members[0].id, small_members[1].id, big_members[0].id}
+    scoped = Picture.find(
+        session,
+        sort_mech=SortMechanism(SortMechanism.Keys.STACK_SIZE, descending=True),
+        stack_scope=Picture.id.in_(covered),
+    )
+    # Every row still reads its own stack's in-scope count, so the small
+    # stack's two rows lead and the big stack's four follow.
+    assert [pic.stack_id for pic in scoped] == [small] * 2 + [big] * 4
+
+
+def test_unassigned_stack_size_sort(session):
+    two = _new_stack(session)
+    five = _new_stack(session)
+    for position in range(2):
+        _add_picture(session, stack_id=two, stack_position=position)
+    for position in range(5):
+        _add_picture(session, stack_id=five, stack_position=position)
+
+    found = Picture.find_unassigned(
+        session,
+        stack_leaders_only=True,
+        stack_state="stacked",
+        sort_mech=SortMechanism(SortMechanism.Keys.STACK_SIZE, descending=True),
+    )
+
+    assert [pic.stack_id for pic in found] == [five, two]
+
+
 def _legacy_scoped_leader_ids(
     session,
     id_scope: list[int],

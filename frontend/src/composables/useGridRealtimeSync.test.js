@@ -523,6 +523,23 @@ describe("useGridRealtimeSync: stack-facet updates (stack_count)", () => {
     expect(h.grid.refreshStackFacets).not.toHaveBeenCalled();
   });
 
+  it("reloads when stack membership changes the active stack-size order", () => {
+    const h = makeHarness({ selectedSort: "STACK_SIZE" });
+    const res = h.sync.handleMessage({
+      type: "pictures_changed",
+      source: "ui",
+      origin_client_id: MY_ID,
+      picture_ids: [6],
+      change_kind: "updated",
+      fields: ["stack_count"],
+    });
+
+    expect(res.action).toBe("reload");
+    expect(res.reason).toBe("stack-time-sort-changed");
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.grid.refreshStackFacets).not.toHaveBeenCalled();
+  });
+
   it("defers a stack-time reorder while the lightbox is open", () => {
     const h = makeHarness({
       selectedSort: "STACK_UPDATED_AT",

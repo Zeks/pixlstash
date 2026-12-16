@@ -334,3 +334,29 @@ def test_unrecognised_stack_state_does_not_empty_the_grid():
         server.close()
         tmp.cleanup()
         gc.collect()
+
+
+def test_random_sort_bypasses_the_stack_collapse():
+    """The View menu's random shuffle lists every picture as a row of its own.
+
+    Stacks collapse on every other sort (the grid asks for
+    ``stack_leaders_only``), but RANDOM's point is the individual picture:
+    stack members join the grid as tiles in their own right, and the count
+    the placeholder grid is sized from agrees with the stream.
+    """
+    tmp, client, server = _setup_server()
+    try:
+        ids = _seed(server)
+        # The grid's own call shape, plus the shuffle: the stack's members
+        # are rows of their own, not collapsed behind the cover.
+        assert _stream_ids(client, "&sort=RANDOM&seed=42") == set(ids.values())
+        # The count matches the stream's row set.
+        assert _count(client, "&sort=RANDOM&seed=42") == len(ids)
+        # Every other sort still collapses: without the shuffle the stack is
+        # one tile, as it ever was.
+        assert _stream_ids(client) == set(ids.values()) - {ids["member"]}
+        assert _count(client) == len(ids) - 1
+    finally:
+        server.close()
+        tmp.cleanup()
+        gc.collect()

@@ -706,21 +706,57 @@ describe("Lightbox exits - dark area and middle click", () => {
     expect(wrapper.emitted("close")).toHaveLength(1);
   });
 
-  it("a click on the picture hides the chrome and does not close", async () => {
+  it("a left click on the picture is ignored: the chrome stays and nothing closes", async () => {
+    // This fork: the maintainer's upstream click-to-hide is off — a single
+    // left click on the picture does nothing at all. Space still hides it.
     const wrapper = await openLetterboxed();
-    // Past the 500 ms reveal guard that follows opening.
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
-    await clickAt(wrapper, { down: { x: 400, y: 300 } });
-    vi.mocked(Date.now).mockRestore();
+    const img = wrapper.find(".lightbox-img").element;
+    img.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true, clientX: 400, clientY: 300 }),
+    );
+    img.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, detail: 1 }));
+    img.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, clientX: 400, clientY: 300 }),
+    );
+    await wrapper.vm.$nextTick();
     expect(wrapper.emitted("close")).toBeUndefined();
-    expect(wrapper.find(".lightbox-shell").classes()).toContain("chrome-hidden");
+    expect(wrapper.find(".lightbox-shell").classes()).not.toContain(
+      "chrome-hidden",
+    );
+  });
+
+  it("a click retargeted to the media element while zoomed is ignored too", async () => {
+    // Zoomed, a press captures the pointer on `.lightbox-media` and Chromium
+    // fires the click on that capture element, not the img: the click's point
+    // on the picture, not its target, is what makes it a picture click.
+    const wrapper = await openLetterboxed();
+    const media = wrapper.find(".lightbox-media").element;
+    media.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true, clientX: 400, clientY: 300 }),
+    );
+    media.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, detail: 1 }));
+    media.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        button: 0,
+        clientX: 400,
+        clientY: 300,
+      }),
+    );
+    await wrapper.vm.$nextTick();
+    expect(wrapper.emitted("close")).toBeUndefined();
+    expect(wrapper.find(".lightbox-shell").classes()).not.toContain(
+      "chrome-hidden",
+    );
   });
 
   it("closes from the letterbox with the chrome hidden too", async () => {
     const wrapper = await openLetterboxed();
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
-    await clickAt(wrapper, { down: { x: 400, y: 300 } });
-    vi.mocked(Date.now).mockRestore();
+    // The chrome's remaining hide gesture: Space.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+    );
+    await wrapper.vm.$nextTick();
     expect(wrapper.find(".lightbox-shell").classes()).toContain("chrome-hidden");
     await clickAt(wrapper, { down: { x: 750, y: 300 } });
     expect(wrapper.emitted("close")).toHaveLength(1);

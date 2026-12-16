@@ -26,3 +26,6 @@ dist-ssr
 # Playwright
 playwright-report
 test-results
+
+# Bench harness results (scroll-load before/after profiles)
+bench-results

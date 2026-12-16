@@ -54,6 +54,15 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     include: ['src/**/*.test.{js,ts}'],
+    // vitest-dev/vitest#11842: with CJS globals injection on (the default),
+    // vitest 5 builds createRequire(meta.url) for every inlined module. A
+    // template asset that lives in public/ — <img src="/Empty.png"> in
+    // ImageGrid.vue — resolves to the id "/Empty.png", whose file URL is
+    // "file:///Empty.png"; on Windows Node rejects a file: URL without a drive
+    // letter, so every suite that mounts such a component died at import with
+    // ERR_INVALID_ARG_VALUE. Inlining no longer injects a CJS global, which the
+    // suites here do not use (they mock apiClient and friends directly).
+    injectCjsGlobals: false,
     // jsdom has no layout, so the observer APIs any measuring component needs
     // are stubbed once here rather than re-declared per suite.
     setupFiles: ['src/testing/setup.js'],

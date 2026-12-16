@@ -14,6 +14,7 @@ import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 
 import Lightbox from "./Lightbox.vue";
+import { useSortStore } from "../../stores/useSortStore";
 import { apiClient } from "../../utils/apiClient";
 import { applyStackBadgeTint, getStackColor } from "../../utils/utils.js";
 
@@ -324,6 +325,69 @@ describe("Lightbox stack chip", () => {
     expect(strip(wrapper).props("offsets")).toHaveLength(5);
     await arrow("ArrowLeft");
     expect(activeId(wrapper)).toBe(4);
+  });
+});
+
+describe("Lightbox filmstrip under the RANDOM shuffle", () => {
+  // The same five pictures the chip tests fold: one loose, a stack of three,
+  // one loose.
+  const SHUFFLE_STACK = [
+    { id: 1, tags: [] },
+    { id: 2, tags: [], stack_id: 5, stack_position: 0, stack_count: 3 },
+    { id: 3, tags: [], stack_id: 5, stack_position: 1, stack_count: 3 },
+    { id: 4, tags: [], stack_id: 5, stack_position: 2, stack_count: 3 },
+    { id: 9, tags: [] },
+  ];
+
+  async function openWithSort(sort) {
+    setActivePinia(createPinia());
+    useSortStore().selectedSort = sort;
+    const wrapper = mount(Lightbox, {
+      props: {
+        open: false,
+        initialImageId: 1,
+        allImages: SHUFFLE_STACK,
+        backendUrl: "http://test",
+      },
+      global: { stubs: STUBS },
+    });
+    await wrapper.setProps({ open: true });
+    await flush();
+    await flush();
+    return wrapper;
+  }
+
+  const arrow = async (key) => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    await flush();
+  };
+
+  it("walks the grid's order: every stack member is its own thumb", async () => {
+    const wrapper = await openWithSort("RANDOM");
+    // The shuffle's grid is uncollapsed and the strip mirrors it: five thumbs,
+    // not the three a folded stack would leave.
+    expect(strip(wrapper).props("offsets")).toHaveLength(5);
+    expect(wrapper.find(".lightbox-position").text()).toBe("1 of 5");
+    // → walks the grid's order, the stack's members included, in it.
+    await arrow("ArrowRight");
+    expect(activeId(wrapper)).toBe(2);
+    await arrow("ArrowRight");
+    expect(activeId(wrapper)).toBe(3);
+    await arrow("ArrowRight");
+    expect(activeId(wrapper)).toBe(4);
+    await arrow("ArrowRight");
+    expect(activeId(wrapper)).toBe(9);
+    await arrow("ArrowRight");
+    expect(activeId(wrapper)).toBe(1);
+  });
+
+  it("folds the stack again once the shuffle is off", async () => {
+    const wrapper = await openWithSort("RANDOM");
+    expect(strip(wrapper).props("offsets")).toHaveLength(5);
+    useSortStore().selectedSort = "";
+    await flush();
+    // Back to the collapsed strip: the stack is one thumb, as ever.
+    expect(strip(wrapper).props("offsets")).toHaveLength(3);
   });
 });
 

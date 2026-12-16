@@ -138,6 +138,61 @@ def test_remove_last_member_auto_deletes_stack():
         gc.collect()
 
 
+def test_scrapheaping_every_member_keeps_an_empty_stack_row():
+    """The pictures delete route and the unstack route clean up differently.
+
+    ``DELETE /stacks/{id}/members`` unstacks ALL rows (deleted included) and
+    deletes the row when one or fewer live members remain. The pictures delete
+    route (``DELETE /pictures``, what the filmstrip's Delete sends) only
+    soft-deletes and renumbers: it never clears ``stack_id``, so the stack row
+    survives with no live members. That is deliberate - the row is the undo's
+    anchor, and ``POST /pictures/scrapheap/restore`` folds the member back into
+    it (live members rank before deleted ones, so it returns at position 0).
+    Pin both halves: the row survives empty, and the restore brings it back.
+    """
+    temp_dir, client, server = _setup()
+    try:
+        pic_id1 = _upload_picture(client, "Bad1.png")
+        pic_id2 = _upload_picture(client, "Bad2.png")
+
+        resp = client.post("/stacks", json={"picture_ids": [pic_id1, pic_id2]})
+        assert resp.status_code == 200
+        stack_id = resp.json()["id"]
+
+        # Scrapheap every member, one at a time, as the filmstrip does. The
+        # pictures routes hang off the /api/v1 prefix, like the unstack call
+        # above (the client's apiClient carries that base URL).
+        for pic_id in (pic_id1, pic_id2):
+            resp = client.request(
+                "DELETE", "/api/v1/pictures", json={"picture_ids": [pic_id]}
+            )
+            assert resp.status_code == 200
+            assert resp.json()["deleted_count"] == 1
+
+        # The row survives with no live members...
+        resp = client.get(f"/stacks/{stack_id}")
+        assert resp.status_code == 200
+        resp = client.get(f"/stacks/{stack_id}/pictures")
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+        # ...and a restore folds the member back into it as the sole live one.
+        resp = client.post(
+            "/api/v1/pictures/scrapheap/restore",
+            json={"picture_ids": [pic_id2]},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["restored_count"] == 1
+        # include_deleted is off by default: the row names only the live one.
+        resp = client.get(f"/stacks/{stack_id}/pictures")
+        assert resp.status_code == 200
+        assert [pic["id"] for pic in resp.json()] == [pic_id2]
+    finally:
+        server.close()
+        temp_dir.cleanup()
+        gc.collect()
+
+
 def test_stack_not_found_returns_404():
     temp_dir, client, server = _setup()
     try:
