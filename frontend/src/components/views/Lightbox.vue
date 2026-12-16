@@ -443,21 +443,14 @@
                     </div>
                   </div>
                 </template>
-                <img
-                  v-else-if="deletePreview?.src && deletePreview.id === String(image.id)"
-                  :key="deletePreview.id"
-                  :src="deletePreview.src"
-                  :alt="image.description || 'Preview'"
-                  class="lightbox-img"
-                  style="width: 100%; height: 100%"
-                  aria-busy="true"
-                  draggable="false"
-                  @error="deletePreview = null"
-                />
                 <template v-else>
                   <!-- fetchpriority: the on-screen picture outranks the
                        neighbour prefetches the load handler starts; async
-                       decode keeps a slow paint off the main thread. -->
+                       decode keeps a slow paint off the main thread. The
+                       element stays mounted under the delete preview (below)
+                       and loads there: swapping it out for the preview, as
+                       this used to do, threw the load away and the full
+                       image sat blank behind a remount until it finished. -->
                   <img
                     v-if="fullImageSrc && !fullImageError"
                     :key="fullImageSrc"
@@ -472,7 +465,22 @@
                     @load="handleFullImageLoad"
                     @error="handleFullImageError"
                   />
-                  <div v-else-if="fullImageError" class="lightbox-image-error">
+                  <!-- The delete preview: the step's thumbnail on TOP of the
+                       full image while it still loads, so the move is visible
+                       at once; it drops the instant the full image's load
+                       fires (or errors), never before - no blank frame
+                       between. -->
+                  <img
+                    v-if="deletePreview?.src && deletePreview.id === String(image.id)"
+                    :key="`delete-preview-${deletePreview.id}`"
+                    :src="deletePreview.src"
+                    :alt="image.description || 'Preview'"
+                    class="lightbox-img lightbox-img--delete-preview"
+                    aria-busy="true"
+                    draggable="false"
+                    @error="deletePreview = null"
+                  />
+                  <div v-if="fullImageError" class="lightbox-image-error">
                     <v-icon size="64" color="grey-lighten-1"
                       >mdi-image-broken-variant</v-icon
                     >
@@ -3579,9 +3587,10 @@ function previewDelete(ids) {
     void ensureLightboxFilmstripForImage();
   }
   return () => {
-    if (target && deletePreview.value?.from === currentId) {
-      deletePreview.value = null;
-    }
+    // The confirm does NOT retire the preview: it may land while the full
+    // image still loads, and dropping the preview then is the blank frame.
+    // The preview stands until the moved picture's own load (or error) fires,
+    // which retires it - or until the reader moves / the lightbox closes.
     for (const id of gone) pending.delete(id);
   };
 }
@@ -6448,6 +6457,15 @@ function handleFullImageLoad(event) {
   // Ignore a late event from the element replaced by a reactive src change.
   if (mediaEventSrc(event) !== fullImageSrc.value) return;
   fullImageErrorSrc.value = "";
+  // The full image painted: the delete preview's thumbnail, which stood on
+  // top of it, is retired by THIS event - the confirm may already have come,
+  // and retiring the preview then would leave a blank frame behind.
+  if (
+    deletePreview.value &&
+    String(deletePreview.value.id) === String(image.value?.id)
+  ) {
+    deletePreview.value = null;
+  }
   updateLightboxDims();
   // The picture on screen has painted: its neighbours are warmed too (the id
   // watcher already asked, this re-asks in case the URL moved since, e.g. an
@@ -6460,6 +6478,14 @@ function handleFullImageError(event) {
   if (!failedSrc || failedSrc !== fullImageSrc.value) return;
   console.warn("Full image load error for", event?.target?.src || failedSrc);
   fullImageErrorSrc.value = failedSrc;
+  // The full image will not paint: retire the preview standing on top of the
+  // error state, or the "Could not load" box hides behind the thumbnail.
+  if (
+    deletePreview.value &&
+    String(deletePreview.value.id) === String(image.value?.id)
+  ) {
+    deletePreview.value = null;
+  }
 }
 
 function handleVideoError(event) {

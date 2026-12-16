@@ -548,6 +548,17 @@
   border-radius: 0;
 }
 
+/* The delete preview: the step's thumbnail on top of the full image while
+   it still loads (the full img stays mounted beneath, loading - Lightbox.vue
+   retires the preview on the full image's load, never on the confirm). */
+.lightbox-img--delete-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: calc(var(--z-base) + 1);
+}
+
 .lightbox-video {
   border-radius: var(--radius-lg);
 }

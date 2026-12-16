@@ -234,3 +234,57 @@ describe("Lightbox shows the stack chip on a result that stacked itself", () => 
     );
   });
 });
+
+// The delete preview: while the delete is in flight the step shows the next
+// picture's THUMBNAIL. It used to SWAP it in - unmounting the full <img> and
+// throwing its load away - so on confirm the full image remounted and sat
+// blank until it downloaded: blurry, then black, then full. The preview now
+// stands ON TOP of the still-mounted full image and retires on that image's
+// own load (or error), never on the confirm.
+describe("Lightbox delete preview stays over the full image until it loads", () => {
+  it("keeps the full image loading underneath, and the confirm alone does not drop the preview", async () => {
+    setActivePinia(createPinia());
+    const wrapper = await openLightboxOn(1, [
+      { id: 1, format: "png", tags: [] },
+      { id: 2, format: "png", thumbnail: "/thumbs/2.jpg", tags: [] },
+    ]);
+    const clear = wrapper.vm.previewDelete([1]);
+    await flush();
+
+    // Both mounted at once: the full image is loading under the thumbnail.
+    const full = wrapper.find(".lightbox-img");
+    expect(full.exists()).toBe(true);
+    expect(full.attributes("src")).toBe("http://test/pictures/2.png");
+    expect(wrapper.find(".lightbox-img--delete-preview").attributes("src")).toBe(
+      "http://test/thumbs/2.jpg",
+    );
+
+    // The confirm lands while the full image is still loading: the preview
+    // stands. (The old code dropped it here - the blank frame.)
+    clear();
+    wrapper.vm.removePictures([1]);
+    await flush();
+    expect(wrapper.find(".lightbox-img--delete-preview").exists()).toBe(true);
+
+    // The full image's load retires the preview; nothing is blank between.
+    await full.trigger("load");
+    await flush();
+    expect(wrapper.find(".lightbox-img--delete-preview").exists()).toBe(false);
+  });
+
+  it("drops the preview when the full image errors, so the error box shows", async () => {
+    setActivePinia(createPinia());
+    const wrapper = await openLightboxOn(1, [
+      { id: 1, format: "png", tags: [] },
+      { id: 2, format: "png", thumbnail: "/thumbs/2.jpg", tags: [] },
+    ]);
+    wrapper.vm.previewDelete([1]);
+    await flush();
+    expect(wrapper.find(".lightbox-img--delete-preview").exists()).toBe(true);
+
+    await wrapper.find(".lightbox-img").trigger("error");
+    await flush();
+    expect(wrapper.find(".lightbox-img--delete-preview").exists()).toBe(false);
+    expect(wrapper.find(".lightbox-image-error").exists()).toBe(true);
+  });
+});
