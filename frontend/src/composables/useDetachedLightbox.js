@@ -1,10 +1,14 @@
 import { nextTick, onMounted, onUnmounted, watch } from "vue";
 import { useLightboxWindowStore } from "../stores/useLightboxWindowStore";
 import { useSortStore } from "../stores/useSortStore";
+import { buildViewStateToken } from "../utils/viewFilterState";
 
 // Query keys about the lightbox rather than the view under it. `rseed` is the
 // main window's random-sort seed, carried so display 2 shuffles the same way
 // (see useAppConfig): about the shuffle, not about which view is under it.
+// `vfs` (view filter state) is NOT lightbox-only: it is part of the view the
+// grid shows, so `sameView` must compare it - a filter change in the main
+// window is a view change for the filmstrip.
 const LIGHTBOX_ONLY_QUERY = ["overlay", "from", "window", "pair", "rseed"];
 
 /** A route query without its lightbox keys: the view the grid shows. */
@@ -67,6 +71,12 @@ export function useDetachedLightbox({
         // pictures in the same order as this grid: the shared cursor then
         // steps it like any other sort instead of teleporting it.
         ...(sortStore.randomSeed != null ? { rseed: String(sortStore.randomSeed) } : {}),
+        // The grid's filters and sort, in-memory only (the Filters menu writes
+        // no URL and no config). Without this the window's grid - which is the
+        // filmstrip - fetches unfiltered and lists pictures the grid already
+        // filtered out. `sameView` compares it, so a filter change re-loads the
+        // window on the new view.
+        vfs: buildViewStateToken(),
       },
     };
     const href = router.resolve({
@@ -216,6 +226,19 @@ export function useDetachedLightbox({
       if (!open) window.close();
     });
   } else {
+    // A filter or sort change in the grid is a new view for the filmstrip: the
+    // window keeps whatever it first fetched otherwise. Re-send it on the
+    // current picture with the fresh `vfs`; the window's `sameView` sees the
+    // change and re-loads on it, so the filmstrip honours the same filters and
+    // sort as the grid.
+    watch(
+      () => buildViewStateToken(),
+      (token, prev) => {
+        if (store.isLightboxWindow || !store.detached || !store.live) return;
+        if (token === prev || store.shownId == null) return;
+        openOnDisplay2(store.shownId);
+      },
+    );
     // A single selection in the grid follows onto display 2 while it is up.
     watch(selectedImageIds, (ids) => {
       if (!store.detached || !store.live || ids?.length !== 1) return;

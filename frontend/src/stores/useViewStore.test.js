@@ -6,6 +6,8 @@ import { parseRouteView, useViewStore } from "./useViewStore";
 import { useSelectionStore } from "./useSelectionStore";
 import { useProjectStore } from "./useProjectStore";
 import { useFilterStore } from "./useFilterStore";
+import { useSortStore } from "./useSortStore";
+import { buildViewStateToken } from "../utils/viewFilterState";
 
 // Route → view resolution is the Phase 3 seam that replaced App.vue's inline
 // `applyRouteToStores`. These tests pin the URL shapes the router declares
@@ -423,6 +425,63 @@ describe("the stack-state filter in the URL", () => {
     const filters = useFilterStore();
     viewStore.applyRoute(routeOf("all-pictures", {}, { stack_state: "wat" }));
     expect(filters.stackStateFilter).toBe("all");
+  });
+});
+
+describe("the grid's filter state in the URL (the detached Lightbox)", () => {
+  it("hydrates the filter and sort stores from the vfs token", () => {
+    const viewStore = useViewStore();
+    const filters = useFilterStore();
+    const sort = useSortStore();
+    // Build the token from a filtered, sorted grid...
+    filters.unscoredOnlyFilter = true;
+    filters.minScoreFilter = 0;
+    filters.tagFilter = ["keep"];
+    sort.selectedSort = "SCORE";
+    sort.selectedDescending = false;
+    const token = buildViewStateToken();
+    // ...then arrive at the window with the window's own (unfiltered) stores.
+    filters.resetFilters();
+    sort.selectedSort = "DATE";
+    sort.selectedDescending = true;
+    viewStore.applyRoute(routeOf("all-pictures", {}, { vfs: token }));
+    expect(filters.unscoredOnlyFilter).toBe(true);
+    expect(filters.minScoreFilter).toBe(0);
+    expect(filters.tagFilter).toEqual(["keep"]);
+    expect(sort.selectedSort).toBe("SCORE");
+    expect(sort.selectedDescending).toBe(false);
+  });
+
+  it("applies the token once: a re-tick of the same route keeps local edits", () => {
+    const viewStore = useViewStore();
+    const filters = useFilterStore();
+    filters.unscoredOnlyFilter = true;
+    const token = buildViewStateToken();
+    viewStore.applyRoute(routeOf("all-pictures", {}, { vfs: token }));
+    // A filter set inside the window (the URL token is now stale)...
+    filters.favouriteOnlyFilter = true;
+    // ...must not be clobbered by an overlay step re-applying the same route.
+    viewStore.applyRoute(
+      routeOf("all-pictures", {}, { overlay: "12", vfs: token }),
+    );
+    expect(filters.favouriteOnlyFilter).toBe(true);
+    expect(filters.unscoredOnlyFilter).toBe(true);
+  });
+
+  it("re-applies when a fresh token arrives with a re-load", () => {
+    const viewStore = useViewStore();
+    const filters = useFilterStore();
+    filters.unscoredOnlyFilter = true;
+    const token = buildViewStateToken();
+    viewStore.applyRoute(routeOf("all-pictures", {}, { vfs: token }));
+    // The main window drops the filter and re-sends; the window re-loads on it.
+    filters.unscoredOnlyFilter = false;
+    const freshToken = buildViewStateToken();
+    expect(freshToken).not.toBe(token);
+    viewStore.applyRoute(
+      routeOf("all-pictures", {}, { overlay: "12", vfs: freshToken }),
+    );
+    expect(filters.unscoredOnlyFilter).toBe(false);
   });
 });
 

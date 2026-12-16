@@ -31,6 +31,7 @@ import { useProjectStore } from "./useProjectStore";
 import { useFilterStore } from "./useFilterStore";
 import { useEntityListsStore } from "./useEntityListsStore";
 import { sessionContext } from "../utils/apiClient";
+import { VIEW_STATE_QUERY, applyViewStateToken } from "../utils/viewFilterState";
 
 export const ALL_PICTURES_ID = "ALL";
 export const UNASSIGNED_PICTURES_ID = "UNASSIGNED";
@@ -227,6 +228,10 @@ export function parseRouteView(route) {
   // shape, and a `/set/3?stack_state=stacked` link should work as well as
   // `/?stack_state=stacked`.
   view.stackState = parseStackState(query.stack_state);
+  // The grid's in-memory filter/sort state, carried on the detached Lightbox
+  // window's URL (see useDetachedLightbox). The main window's route never
+  // carries it, so this is `undefined` there and the apply below is a no-op.
+  view.viewState = query[VIEW_STATE_QUERY];
   // Same reasoning, same placement: a facet that is not specific to one view
   // shape is read once, for every grid route.
   view.folderFilter = parseFolderPath(query.path);
@@ -500,6 +505,12 @@ export const useViewStore = defineStore("view", () => {
   // The last parsed route. `null` for a route the grid is not driven from.
   const view = ref(null);
 
+  // The last `vfs` token already applied to the stores. Applied once per token
+  // (not on every route tick) so a filter the reader sets in the detached
+  // window is not clobbered by the stale token in its URL on the next overlay
+  // step; a fresh token only arrives with a re-load of the window.
+  let lastViewStateToken = null;
+
   // Sidebar folder highlight key ('rf-{id}') for the current route,
   // so a deep link or a Back navigation lights the right folder row.
   const activeFolderKey = computed(() => view.value?.folderKey ?? null);
@@ -520,6 +531,15 @@ export const useViewStore = defineStore("view", () => {
       sessionContext.value,
     );
     applyView(view.value, selectionStore, projectStore, filterStore);
+    // The detached Lightbox window's filters and sort ride in its URL (the
+    // main window's route never carries them). Applied once per token: it must
+    // land before the grid's first fetch, and a re-tick of the same route
+    // (an overlay step) must not overwrite a filter set inside the window.
+    const token = view.value?.viewState;
+    if (token && token !== lastViewStateToken) {
+      lastViewStateToken = token;
+      applyViewStateToken(token);
+    }
   }
 
   /**

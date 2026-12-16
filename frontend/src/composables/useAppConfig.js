@@ -11,6 +11,7 @@ import { useGridStore } from "../stores/useGridStore";
 import { useSortStore } from "../stores/useSortStore";
 import { useFilterStore } from "../stores/useFilterStore";
 import { useSidebarStore } from "../stores/useSidebarStore";
+import { VIEW_STATE_QUERY } from "../utils/viewFilterState";
 
 const GRID_OPEN_GESTURES = ["double", "single"];
 const VIEWER_WHEEL_ACTIONS = ["zoom", "browse"];
@@ -115,8 +116,18 @@ export function useAppConfig({
     configApplying.value = true;
     try {
       const cfg = await getUserConfig();
+      // The detached Lightbox window carries the main window's sort in its URL
+      // (?vfs=, applied on the first route tick before this async read lands).
+      // The server config is the same user's, but it can lag a sort the reader
+      // just changed; the URL says what the grid actually shows, so it wins.
+      const viewStateSortAuthoritative =
+        new URLSearchParams(window.location.search).has(VIEW_STATE_QUERY);
       const sortValue = cfg.sort_order ?? cfg.sort;
-      if (typeof sortValue === "string" && sortValue) {
+      if (
+        !viewStateSortAuthoritative &&
+        typeof sortValue === "string" &&
+        sortValue
+      ) {
         sortStore.selectedSort = sortValue;
       }
       // The random shuffle's seed is in-memory only (rolled per toggle-on).
@@ -126,6 +137,7 @@ export function useAppConfig({
       // (?rseed=) instead, so both windows list the shuffle in one order and
       // the shared cursor steps the grid like any other sort.
       if (
+        !viewStateSortAuthoritative &&
         String(sortStore.selectedSort || "").toUpperCase() === "RANDOM" &&
         sortStore.randomSeed == null
       ) {
@@ -173,7 +185,10 @@ export function useAppConfig({
       if (typeof cfg.theme_mode === "string" && cfg.theme_mode) {
         userPrefsStore.themeMode = cfg.theme_mode;
       }
-      if (typeof cfg.descending === "boolean") {
+      if (
+        !viewStateSortAuthoritative &&
+        typeof cfg.descending === "boolean"
+      ) {
         sortStore.selectedDescending = cfg.descending;
       }
       if (typeof cfg.thumbnail_size_level === "number") {

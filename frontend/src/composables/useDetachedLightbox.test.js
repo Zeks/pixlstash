@@ -4,6 +4,9 @@ import { defineComponent, nextTick, ref } from "vue";
 import { mount } from "@vue/test-utils";
 import { useDetachedLightbox } from "./useDetachedLightbox";
 import { useLightboxWindowStore } from "../stores/useLightboxWindowStore";
+import { useFilterStore } from "../stores/useFilterStore";
+import { useSortStore } from "../stores/useSortStore";
+import { applyViewStateToken } from "../utils/viewFilterState";
 
 // The main window's grid side: the shared cursor between the grid and the
 // Lightbox window on display 2.
@@ -140,6 +143,55 @@ describe("the shared cursor, main window", () => {
     fromDisplay2({ type: "here", id: MEMBER });
     await nextTick();
     expect(store.shownId).toBe(MEMBER);
+    expect(openOnDisplay).not.toHaveBeenCalled();
+  });
+});
+
+describe("the grid's filters and sort in the window's view", () => {
+  it("hands the window the grid's filters and sort in its URL", async () => {
+    const { api, store, openOnDisplay } = mountMain();
+    const filters = useFilterStore();
+    filters.unscoredOnlyFilter = true;
+    filters.minScoreFilter = 0;
+    filters.tagFilter = ["keep"];
+    api.openOnDisplay2(10);
+    await nextTick();
+    expect(openOnDisplay).toHaveBeenCalledWith("10");
+    const location = store.show.mock.calls.at(-1)[0];
+    expect(typeof location.query.vfs).toBe("string");
+    // The window hydrates its own stores from that token.
+    setActivePinia(createPinia());
+    applyViewStateToken(location.query.vfs);
+    const f = useFilterStore();
+    expect(f.unscoredOnlyFilter).toBe(true);
+    expect(f.minScoreFilter).toBe(0);
+    expect(f.tagFilter).toEqual(["keep"]);
+  });
+
+  it("re-sends the window on the shown picture when the grid's filters change", async () => {
+    const { openOnDisplay } = mountMain();
+    openOnDisplay.mockClear();
+    useFilterStore().unscoredOnlyFilter = true;
+    await nextTick();
+    // 10 is the picture the window shows (the test's answered `here`).
+    expect(openOnDisplay).toHaveBeenCalledTimes(1);
+    expect(openOnDisplay).toHaveBeenLastCalledWith("10");
+  });
+
+  it("re-sends the window when the grid's sort changes", async () => {
+    const { openOnDisplay } = mountMain();
+    openOnDisplay.mockClear();
+    useSortStore().selectedSort = "SCORE";
+    await nextTick();
+    expect(openOnDisplay).toHaveBeenCalledTimes(1);
+    expect(openOnDisplay).toHaveBeenLastCalledWith("10");
+  });
+
+  it("sends nothing while no window is up", async () => {
+    const { openOnDisplay } = mountMain({ answered: false });
+    openOnDisplay.mockClear();
+    useFilterStore().unscoredOnlyFilter = true;
+    await nextTick();
     expect(openOnDisplay).not.toHaveBeenCalled();
   });
 });
