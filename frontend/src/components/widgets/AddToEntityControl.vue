@@ -1493,36 +1493,6 @@ function scheduleStatusClear(delay = 2000) {
   }, delay);
 }
 
-// Set-only: add to last used set without opening menu
-async function addToLastSet() {
-  if (!lastUsedItem.value) return { error: "no-last-set" };
-  const ids = normalisedPictureIds.value;
-  if (!ids.length) return { error: "no-pictures" };
-  const item = lastUsedItem.value;
-  statusMessage.value = `Adding to ${item.name}...`;
-  try {
-    // Bulk add skips pictures already in the set instead of failing on them.
-    const result = await bulkAddPicturesToSet(item.id, ids);
-    if (result?.added === 0) {
-      statusMessage.value = `Already in ${item.name}`;
-      scheduleStatusClear();
-      return { success: true, setName: item.name };
-    }
-    statusMessage.value = `Added to ${item.name}`;
-    applyOptimisticMembership(String(item.id), "added", ids);
-    emit("added", { setId: item.id, pictureIds: ids, action: "added" });
-    scheduleStatusClear();
-    return { success: true, setName: item.name };
-  } catch (e) {
-    const detail = errorDetail(e) || e?.message || String(e);
-    statusMessage.value = String(detail).includes("already in set")
-      ? `Already in ${item.name}`
-      : reportToggleFailure(e, "Failed to add");
-    scheduleStatusClear();
-    return { error: detail };
-  }
-}
-
 onBeforeUnmount(() => {
   if (statusTimer) clearTimeout(statusTimer);
   document.removeEventListener("pointerdown", handleOutsideClick, true);
@@ -1551,8 +1521,6 @@ function focusTrigger() {
 
 // Expose for external keyboard shortcut access (set type only) and focus return
 defineExpose({
-  addToLastSet,
-  lastUsedSet: lastUsedItem,
   closeMenu,
   focusTrigger,
 });

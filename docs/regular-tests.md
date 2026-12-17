@@ -356,7 +356,7 @@ Every facet is checked the same way: the strip's "N of M" is the API's `/picture
 | Z | 100% and back to fit, on the fixture's tallest picture, which is larger than the stage (fit is the zoom floor) | ✅ |
 | Space, S, T | Chrome hidden and back; sidebar closed and back; caret in the tag field | ✅ |
 | 1–5 | Stars and the API's score | ✅ |
-| A | Adds the next picture to the set last added to, in a set the spec makes and deletes | ✅ |
+| A, D | Steps to the previous / next picture, as the arrows do | ✅ |
 | typing safety | Every lightbox key typed into the tag field types and changes nothing | ✅ |
 
 ---

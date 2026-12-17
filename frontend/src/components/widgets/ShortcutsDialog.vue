@@ -186,6 +186,10 @@ const open = computed(() => props.modelValue);
           <td><kbd>←</kbd> <kbd class="kbd-or">→</kbd></td>
           <td>Previous / next image</td>
         </tr>
+        <tr>
+          <td><kbd>A</kbd> <kbd class="kbd-or">D</kbd></td>
+          <td>Previous / next image</td>
+        </tr>
         <tr :class="{ 'shortcut-disabled': isReadOnly }">
           <td><kbd>1</kbd> – <kbd class="kbd-or">5</kbd></td>
           <td>Set star rating</td>

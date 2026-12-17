@@ -420,10 +420,24 @@ def _seed_fake_ai_toolkit(root: Path) -> None:
     # The first run registers it as the shelf's ai-toolkit folder.
     (root / "output").mkdir()
     (root / "extensions_built_in" / "diffusion_models" / "z_image").mkdir(parents=True)
-    (root / "run.py").symlink_to(FAKE_RUN)
+    _link_or_copy(FAKE_RUN, root / "run.py")
     venv_bin = root / ".venv" / "bin"
     venv_bin.mkdir(parents=True)
-    (venv_bin / "python").symlink_to(sys.executable)
+    _link_or_copy(sys.executable, venv_bin / "python")
+
+
+def _link_or_copy(target, link) -> None:
+    """Symlink ``target`` at ``link``, falling back to a copy.
+
+    Creating a symlink on Windows needs a privilege the e2e run does not have
+    by default (WinError 1314); the stand-in file works just as well copied.
+    """
+    try:
+        link.symlink_to(target)
+    except OSError:
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        shutil.copy2(target, link)
 
 
 def _harden_permissions(root: Path) -> None:

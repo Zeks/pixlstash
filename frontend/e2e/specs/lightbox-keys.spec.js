@@ -1,11 +1,8 @@
 import { test, expect } from '../fixtures/test.js'
 
-// The lightbox's own keys (Lightbox.vue's keydown handler): Z, Space, S, A, T
-// and 1–5, each checked by what it changes, and each checked again from inside
-// the tag field, where it must type and change nothing.
-//
-// A adds to the set last added to from this lightbox, so the spec makes its
-// own set and deletes it afterwards.
+// The lightbox's own keys (Lightbox.vue's keydown handler): Z, Space, S, A, D,
+// T and 1–5, each checked by what it changes, and each checked again from
+// inside the tag field, where it must type and change nothing.
 
 const zoomButton = (page) => page.locator('.lightbox .zoom-btn')
 const shell = (page) => page.locator('.lightbox-shell')
@@ -40,14 +37,6 @@ async function setScore(apiContext, id, value) {
     data: { scores: { [String(id)]: value }, only_unscored: false },
   })
   expect(res.ok()).toBe(true)
-}
-
-async function setMembers(apiContext, setId) {
-  const res = await apiContext.get(`/api/v1/picture_sets/${setId}/members`)
-  expect(res.ok()).toBe(true)
-  const body = await res.json()
-  const rows = Array.isArray(body) ? body : body.picture_ids || body.members || []
-  return rows.map((m) => String(typeof m === 'object' ? (m.picture_id ?? m.id) : m)).sort()
 }
 
 test.describe('lightbox keys', () => {
@@ -115,46 +104,18 @@ test.describe('lightbox keys', () => {
     }
   })
 
-  test('A adds the next picture to the set last added to', async ({
+  test('A and D step to the previous / next picture, as the arrows do', async ({
     page,
     lightbox,
-    apiContext,
   }) => {
-    const name = `e2e lightbox A ${Date.now()}`
-    const created = await apiContext.post('/api/v1/picture_sets', { data: { name } })
-    expect(created.ok(), await created.text()).toBe(true)
-    const set = await created.json()
-    const setId = set.id ?? set.picture_set?.id
-    try {
-      // Nothing added yet this lightbox: A has no set to add to.
-      await page.keyboard.press('a')
-      expect(await setMembers(apiContext, setId)).toEqual([])
-
-      const first = await shownPictureId(lightbox)
-      expect(first).toBe(openPictureId(page))
-      const setButton = page.locator('.lightbox').getByRole('button', { name: 'Set', exact: true })
-      await setButton.click()
-      // The menu floats outside the control; the control carries `open`.
-      const control = page.locator('.lightbox .ate.open')
-      await expect(control).toHaveCount(1)
-      await page.locator('.ate-menu .ate-item:not([disabled])', { hasText: name }).click()
-      await expect.poll(() => setMembers(apiContext, setId)).toEqual([first])
-      // Shut by its own button: Escape could reach the lightbox and close it.
-      await setButton.click()
-      await expect(control).toHaveCount(0)
-      await releaseFocus(page)
-
-      await lightbox.showNext()
-      await expect.poll(() => shownPictureId(lightbox)).not.toBe(first)
-      const second = await shownPictureId(lightbox)
-      await page.keyboard.press('a')
-      await expect
-        .poll(() => setMembers(apiContext, setId))
-        .toEqual([first, second].sort())
-    } finally {
-      const res = await apiContext.delete(`/api/v1/picture_sets/${setId}`)
-      expect(res.ok()).toBe(true)
-    }
+    const first = await shownPictureId(lightbox)
+    expect(first).toBe(openPictureId(page))
+    await page.keyboard.press('d')
+    await expect.poll(() => shownPictureId(lightbox)).not.toBe(first)
+    const second = await shownPictureId(lightbox)
+    await page.keyboard.press('a')
+    await expect.poll(() => shownPictureId(lightbox)).toBe(first)
+    expect(second).not.toBe(first)
   })
 
   test('every lightbox key types into the tag field and does nothing else', async ({
@@ -169,7 +130,7 @@ test.describe('lightbox keys', () => {
       await lightbox.tagInput.click()
       await expect(lightbox.tagInput).toBeFocused()
 
-      const typed = 'zsat 12345'
+      const typed = 'zsatd 12345'
       for (const key of typed) await page.keyboard.press(key === ' ' ? 'Space' : key)
       await expect(lightbox.tagInput).toHaveValue(typed)
 

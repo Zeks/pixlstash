@@ -139,7 +139,7 @@
         >
           <template #activator="{ props: setTipProps }">
             <AddToEntityControl
-              v-bind="withRef(setTipProps, (el) => (addToSetControlRef = el))"
+              v-bind="setTipProps"
               type="set"
               float-menu
               :key="addToSetControlKey"
@@ -1463,7 +1463,6 @@
 </template>
 
 <script setup>
-import { withRef } from "../../utils/withRef.js";
 import {
   onMounted,
   onUnmounted,
@@ -1769,7 +1768,6 @@ const stackGroupingLockReason = computed(() => {
     ? "Unstack first to change the project or set of an individual stack picture."
     : null;
 });
-const addToSetControlRef = ref(null);
 // Info is the grid rail's one-picture view (`RailPicture`): T, Ctrl+V and the
 // faces panel's focus reach into it.
 const railPictureRef = ref(null);
@@ -3907,6 +3905,19 @@ function handleKeydown(e) {
       else showNextImage();
       return;
     }
+    // A/D step too, bare only - a key held with Ctrl, Alt or Meta is the
+    // browser's (Ctrl+A is select-all), not a step.
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      ["a", "A", "d", "D"].includes(e.key)
+    ) {
+      if (!isEditableElement(e.target)) e.preventDefault();
+      if (e.key === "a" || e.key === "A") showPrevImage();
+      else showNextImage();
+      return;
+    }
     if (e.key === "Escape") {
       handleUserActivity();
       return;
@@ -4069,11 +4080,27 @@ function handleKeydown(e) {
     !e.altKey
   ) {
     void toggleFullscreen();
-  } else if (e.key === "a" || e.key === "A") {
-    if (addToSetControlRef.value?.lastUsedSet?.id) {
-      e.preventDefault();
-      addToSetControlRef.value.addToLastSet();
-    }
+  } else if (
+    (e.key === "a" || e.key === "A") &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey
+  ) {
+    // WASD's left: the previous picture, the arrows' stand-in. It replaces the
+    // "add to the last set used" gesture the key once carried - a set still
+    // gets its picture through the Set button - so A steps even where the old
+    // A did nothing, and never does two things at once.
+    e.preventDefault();
+    showPrevImage();
+  } else if (
+    (e.key === "d" || e.key === "D") &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey
+  ) {
+    // WASD's right: the next picture.
+    e.preventDefault();
+    showNextImage();
   } else if (e.key === "[" || e.key === "]") {
     // One press is one 90° step, same as the toolbar buttons; two presses make
     // 180°. Unmodified only - Ctrl+[ / Cmd+[ is the browser's own Back on
