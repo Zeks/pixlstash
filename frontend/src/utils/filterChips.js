@@ -279,6 +279,13 @@ export function filterChips(store, { allPicturesView = true } = {}) {
       store.favouriteOnlyFilter = false;
     });
   }
+  // The hidden-set pictures are gone with the chip: naming them keeps the
+  // grid from looking lost too.
+  if (store.hiddenSetsFilter) {
+    push("hidden_sets", "Show", "hidden sets", () => {
+      store.hiddenSetsFilter = false;
+    });
+  }
 
   if (allPicturesView && store.noCharacterFilter) {
     push("problem:no_character", "Problem", "no character", () => {

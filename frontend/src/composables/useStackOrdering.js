@@ -35,7 +35,9 @@ import {
   removeStackMembers,
 } from "../api/stacks";
 import { useGridStore } from "../stores/useGridStore";
+import { useHiddenSetsStore } from "../stores/useHiddenSetsStore";
 import { useSortStore } from "../stores/useSortStore";
+import { useFilterStore } from "../stores/useFilterStore";
 import { errorDetail } from "../utils/apiError";
 import { isReadOnly } from "../utils/apiClient";
 
@@ -87,6 +89,8 @@ export function useStackOrdering(
 ) {
   const sortStore = useSortStore();
   const gridStore = useGridStore();
+  const filterStore = useFilterStore();
+  const hiddenSetsStore = useHiddenSetsStore();
   // Stack-ordering failures report through the notice surface rather than a
   // blocking native alert() (docs/design/notice-surface.md §1). Called during
   // the host component's setup, so Pinia is active.
@@ -611,7 +615,13 @@ export function useStackOrdering(
   function rebuildGridImagesFromLastFetch() {
     const source = rebuildSource();
     syncExpandAllStacksFromFetchedImages();
-    const collapsed = collapseStackImages(source);
+    // The "Hidden sets" filter is applied on the rebuild, not the fetch: the
+    // fetched rows are the source of truth, and a rebuild (stack toggle,
+    // delete, the filter itself) must keep excluding what it excluded before.
+    const effectiveSource = filterStore.hiddenSetsFilter
+      ? source.filter((img) => !hiddenSetsStore.pictureInHiddenSet(img))
+      : source;
+    const collapsed = collapseStackImages(effectiveSource);
     const newImages = mapGridImages(collapsed);
     allGridImages.value = newImages;
     if (visibleStart.value >= newImages.length) {

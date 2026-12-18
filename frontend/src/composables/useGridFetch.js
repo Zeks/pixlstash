@@ -35,6 +35,7 @@ import {
   dateFilterParams,
   faceClusterFilterParams,
 } from "../stores/useFilterStore";
+import { useHiddenSetsStore } from "../stores/useHiddenSetsStore";
 import { useGridStore } from "../stores/useGridStore";
 import { useSelectionStore } from "../stores/useSelectionStore";
 import { useUserPrefsStore } from "../stores/useUserPrefsStore";
@@ -130,6 +131,7 @@ export function useGridFetch(
   const projectStore = useProjectStore();
   const searchStore = useSearchStore();
   const filterStore = useFilterStore();
+  const hiddenSetsStore = useHiddenSetsStore();
   const gridStore = useGridStore();
   const selectionStore = useSelectionStore();
   const userPrefsStore = useUserPrefsStore();
@@ -286,6 +288,15 @@ export function useGridFetch(
 
   function _unassignedFilterOn() {
     return !!(filterStore.noCharacterFilter || filterStore.noSetFilter);
+  }
+
+  // "Hidden sets" is the one grid filter the backend does not know: the ids
+  // live in a local config file, so the rows it fetched are filtered here.
+  // `lastFetchedGridImages` stays unfiltered - it is the source a rebuild
+  // (stack toggle, delete, this filter itself) re-derives the grid from.
+  function excludeHiddenSetPictures(images) {
+    if (!filterStore.hiddenSetsFilter || !Array.isArray(images)) return images;
+    return images.filter((img) => !hiddenSetsStore.pictureInHiddenSet(img));
   }
 
   /**
@@ -1684,6 +1695,21 @@ export function useGridFetch(
             visibleEnd.value = _filledEnd;
           }
         }
+        // "Hidden sets" is filtered only once the stream is complete: the
+        // placeholder grid is indexed by the server's offsets, so dropping a
+        // row mid-stream would misalign every later batch.
+        if (filterStore.hiddenSetsFilter) {
+          const filtered = excludeHiddenSetPictures(allGridImages.value);
+          if (filtered.length !== allGridImages.value.length) {
+            allGridImages.value = filtered;
+            if (visibleStart.value >= filtered.length) visibleStart.value = 0;
+            if (visibleEnd.value > filtered.length) {
+              visibleEnd.value = filtered.length;
+            }
+            if (visibleStart.value > visibleEnd.value) visibleStart.value = 0;
+            updateVisibleThumbnails();
+          }
+        }
         fetchPhaseTimings.postProcessMs = Math.max(
           0,
           getNowMs() - postProcessStartedAt,
@@ -1726,7 +1752,7 @@ export function useGridFetch(
       nextIdSet.forEach((id) => previousImageIds.add(id));
       highlightNextFetch.value = false;
       hasLoadedOnce.value = true;
-      const newImages = mapGridImages(images);
+      const newImages = excludeHiddenSetPictures(mapGridImages(images));
       resetThumbnailState();
       // Taken from the grid as it is right before the swap, so a scroll made
       // while the list was loading is the place that is kept.

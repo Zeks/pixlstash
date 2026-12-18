@@ -273,6 +273,50 @@
   </div>
 </template>
 
+<script>
+// `ref` aliased: the `<script setup>` block below imports it too, and both
+// blocks' imports hoist to one module scope, where a second `ref` binding
+// would be a duplicate declaration.
+import { ref as makeRef } from "vue";
+
+// --- Recently assigned sets (in-memory, session only) ---
+//
+// The sets this session most recently had pictures added to, newest first,
+// capped at RECENT_SETS_LIMIT. The set menu lists them at the top of the list
+// and the rest alphabetically, so the set a workflow keeps using stays one
+// click deep.
+//
+// Module scope on purpose, here rather than a store: the menu comes and goes
+// around this component (the grid context menu unmounts and remounts around
+// it), so a component ref would forget the order on every reopen; and nothing
+// is written anywhere, so a page reload resets it - a convenience for the
+// list's order, not a setting.
+const RECENT_SETS_LIMIT = 10;
+const recentSetIds = makeRef([]);
+
+// Test hook for a fresh session (a page load): a re-import of the module
+// would not do, because the stores it then pulls in would come from a second
+// module graph with their own pinia.
+export function __resetRecentSetsForTests() {
+  recentSetIds.value = [];
+}
+
+function recordSetUse(id) {
+  const num = Number(id);
+  if (!Number.isFinite(num) || num <= 0) return;
+  const at = recentSetIds.value.indexOf(num);
+  if (at !== -1) recentSetIds.value.splice(at, 1);
+  recentSetIds.value.unshift(num);
+  if (recentSetIds.value.length > RECENT_SETS_LIMIT) {
+    recentSetIds.value.length = RECENT_SETS_LIMIT;
+  }
+}
+
+export default {
+  name: "AddToEntityControl",
+};
+</script>
+
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import {
@@ -645,6 +689,11 @@ const normalisedIdsKey = computed(() => normalisedPictureIds.value.join("|"));
 // --- Items, read straight through the shared list store ---
 const items = computed(() => {
   if (isSet.value) {
+    // The sets this session most recently assigned to lead, in the order they
+    // were used; everything else runs alphabetically. The rank is a snapshot
+    // of the module list, so the order is stable while the menu is open.
+    const recencyRank = new Map(recentSetIds.value.map((id, i) => [id, i]));
+    const rank = (id) => recencyRank.get(id) ?? RECENT_SETS_LIMIT;
     return entityLists.pictureSets
       .filter((s) => !s?.reference_character)
       .map((s) => ({
@@ -653,7 +702,11 @@ const items = computed(() => {
         name: s.name,
         count: s.picture_count ?? null,
         parentCharacterId: s.parent_character_id ?? null,
-      }));
+      }))
+      .sort(
+        (a, b) =>
+          rank(a.id) - rank(b.id) || String(a.name).localeCompare(String(b.name)),
+      );
   }
   if (isProject.value) {
     return entityLists.projects
@@ -1270,6 +1323,7 @@ function announceToggle(item) {
       ? ids.filter((id) => !members.has(String(id)))
       : ids;
     if (!missing.length) return;
+    if (isSet.value) recordSetUse(item.id);
     emit("attach", {
       entityType: props.type,
       entityId: item.id,
@@ -1345,6 +1399,7 @@ async function toggleSet(item) {
       statusMessage.value = `Added to ${item.name}`;
       emit("added", { setId: item.id, pictureIds: idsToAdd, action: "added" });
       lastUsedItem.value = { id: item.id, name: item.name };
+      recordSetUse(item.id);
       applyOptimisticMembership(item.key, "added", idsToAdd);
     }
     // The membership just moved, so the list's picture counts did too: ask the

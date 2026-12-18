@@ -83,6 +83,7 @@ from pixlstash.utils.service.smart_set_refresher import (
     refresh_smart_sets,
     refusal_reason,
 )
+from pixlstash.utils.atomic_write import write_json_atomic
 from pixlstash.utils.path_utils import resolve_path_within
 from pixlstash.utils.serialization_utils import safe_model_dict
 from pixlstash.utils.stack.stack_utils import deduplicate_by_stack
@@ -99,6 +100,14 @@ _UNSET = object()
 # The most a training set's ``building`` state may hold, serialised: the build
 # screen's form, a few sheet runs and the picker's choices fit in a few KB.
 MAX_BUILDING_BYTES = 256 * 1024
+
+# The per-library file that holds the ids of the sets the owner has marked
+# hidden. A display preference, not library content, so it sits beside the
+# vault as a dot-file rather than in the database: every walk of a library
+# prunes dot-prefixed entries (``is_hidden_entry``), so it is never indexed as
+# a picture, and a set id belongs to one library's database - a file per
+# library keeps two libraries' ids from colliding.
+HIDDEN_SETS_FILENAME = ".pixlstash-hidden-sets.json"
 
 
 class PictureSetResponse(BaseModel):
@@ -259,6 +268,32 @@ class LockedSetMembersResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     sets: list[LockedSetSummary] = []
+
+
+class PictureSetHiddenRequest(BaseModel):
+    """Body of ``PUT /picture_sets/hidden``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[int] = PydanticField(
+        default_factory=list,
+        max_length=10000,
+        description="The sets to hide or show. Ids of sets this library no "
+        "longer holds are ignored, like a key of a set the shelf deleted.",
+    )
+    hidden: bool = PydanticField(
+        description="True marks them hidden in this library, false shows them again."
+    )
+
+
+class PictureSetHiddenResponse(BaseModel):
+    """Body of the hidden-sets GET and PUT: what is hidden now.
+
+    Every set hidden in the active library, after the call, so the client draws
+    its check marks from one answer.
+    """
+
+    hidden_set_ids: list[int] = []
 
 
 def _building_from(payload: dict):
@@ -752,6 +787,115 @@ def create_router(server) -> APIRouter:
 
         sets = server.vault.db.run_immediate_read_task(fetch_locked)
         return {"sets": sets}
+
+    def _hidden_set_ids_file():
+        return os.path.join(server.vault.image_root, HIDDEN_SETS_FILENAME)
+
+    def _read_hidden_set_ids() -> set[int]:
+        """The ids the library's hidden-sets file holds now, or none.
+
+        The file is written only by the PUT below, but a hand edit or a crash
+        in a very old process must not fail the read: anything unreadable or
+        not the expected shape is an empty list, which draws no check marks.
+        """
+        try:
+            with open(_hidden_set_ids_file(), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return set()
+        raw = data.get("hidden_set_ids") if isinstance(data, dict) else None
+        if not isinstance(raw, list):
+            return set()
+        return {int(v) for v in raw if isinstance(v, (int, float)) and v >= 1}
+
+    def _write_hidden_set_ids(ids: set[int]) -> None:
+        # Atomic like the server config: the file is either the old list or the
+        # new one, never a half-write the next GET would read as empty.
+        write_json_atomic(
+            _hidden_set_ids_file(), {"hidden_set_ids": sorted(ids)}
+        )
+
+    @router.get(
+        "/picture_sets/hidden",
+        summary="List hidden picture sets",
+        description=(
+            "The ids of the sets the owner has marked hidden in this library. "
+            "A display preference kept in a local config file beside the vault "
+            "(`.pixlstash-hidden-sets.json`), not in the database. A "
+            "resource-scoped token sees only what it may see, like the set "
+            "list: a set-scoped token its own set, a project-scoped token that "
+            "project's sets, any other scoped token nothing. Registered before "
+            "/picture_sets/{id} so the literal segment is not captured by the "
+            "numeric id path parameter."
+        ),
+        response_model=PictureSetHiddenResponse,
+    )
+    def get_hidden_picture_sets(request: Request):
+        token_scope = getattr(request.state, "token_scope", None)
+        if token_scope is not None and token_scope.resource_type is not None:
+            hidden = _read_hidden_set_ids()
+            if token_scope.resource_type == "picture_set":
+                return {"hidden_set_ids": sorted(hidden & {token_scope.resource_id})}
+            if token_scope.resource_type == "project":
+                def fetch_project_set_ids(session):
+                    return [
+                        int(row)
+                        for row in session.exec(
+                            select(PictureSet.id).where(
+                                picture_set_in_project(token_scope.resource_id)
+                            )
+                        ).all()
+                    ]
+
+                project_sets = set(
+                    server.vault.db.run_immediate_read_task(fetch_project_set_ids)
+                )
+                return {"hidden_set_ids": sorted(hidden & project_sets)}
+            return {"hidden_set_ids": []}
+        return {"hidden_set_ids": sorted(_read_hidden_set_ids())}
+
+    @router.put(
+        "/picture_sets/hidden",
+        summary="Hide or show picture sets",
+        description=(
+            "Mark the named sets hidden or shown in this library and answer "
+            "with every set the library now hides, so the client draws its "
+            "check marks from one answer. Per library, in a local config file "
+            "beside the vault rather than the database; hiding a set touches "
+            "nothing it holds. Ids of sets the library no longer holds are "
+            "ignored."
+        ),
+        response_model=PictureSetHiddenResponse,
+    )
+    def put_hidden_picture_sets(
+        request: Request, payload: PictureSetHiddenRequest = Body(...)
+    ):
+        wanted = {int(v) for v in payload.ids if v >= 1}
+        current = _read_hidden_set_ids()
+        if wanted or current:
+            # A set deleted after being hidden leaves a dead id in the file:
+            # keep only what the library still holds, so it names no set that
+            # cannot be found again (and a hidden id of a deleted set is never
+            # added back).
+            def fetch_live_ids(session):
+                return [
+                    int(row)
+                    for row in session.exec(
+                        select(PictureSet.id).where(
+                            PictureSet.id.in_(wanted | current)
+                        )
+                    ).all()
+                ]
+
+            live = set(server.vault.db.run_immediate_read_task(fetch_live_ids))
+            current &= live
+            wanted &= live
+        if payload.hidden:
+            current |= wanted
+        else:
+            current -= wanted
+        _write_hidden_set_ids(current)
+        return {"hidden_set_ids": sorted(current)}
 
     @router.get(
         "/projects/{project_name}/picture_sets/{picture_set_name}",

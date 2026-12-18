@@ -1359,6 +1359,7 @@ import { useTasksStore } from "../../stores/useTasksStore";
 import { usePublishTransientProgress } from "../../composables/usePublishTransientProgress";
 import { useReviewSessionsStore } from "../../stores/useReviewSessionsStore";
 import { useLockedSetsStore } from "../../stores/useLockedSetsStore";
+import { useHiddenSetsStore } from "../../stores/useHiddenSetsStore";
 import { useRunDialogStore } from "../../stores/useRunDialogStore";
 import { useNewBatchStore } from "../../stores/useNewBatchStore";
 import { useScrapheapRetentionStore } from "../../stores/useScrapheapRetentionStore";
@@ -3536,6 +3537,7 @@ const visibleRangeLabel = computed(() => {
 const tasksStore = useTasksStore();
 const reviewSessionsStore = useReviewSessionsStore();
 const lockedSetsStore = useLockedSetsStore();
+const hiddenSetsStore = useHiddenSetsStore();
 const scrapheapRetentionStore = useScrapheapRetentionStore();
 const operationStore = useOperationStore();
 // Every failure path in this component reports through the notice surface. A
@@ -8007,6 +8009,24 @@ watch(
     }
     rebuildGridImagesFromLastFetch();
     await refreshExpandedStacksAfterFetch();
+  },
+);
+
+// "Hidden sets" is client-side (the marks live in a local config file, so the
+// fetch cannot apply them). When the filter turns on or off, or the marks move
+// while it is on, re-derive the grid from the rows already fetched - a fresh
+// fetch would drop no more, and a rebuild keeps the expanded stacks and the
+// scroll place. A card that survives the filter draws every set it is in,
+// hidden or not, so no mark-only change rebuilds anything.
+watch(
+  [
+    () => filterStore.hiddenSetsFilter,
+    () => [...hiddenSetsStore.idSet].join(","),
+  ],
+  ([on], [prevOn]) => {
+    if (!on && on === prevOn) return; // marks moved while the filter is off
+    if (!lastFetchedGridImages.value?.length) return;
+    rebuildGridImagesFromLastFetch();
   },
 );
 

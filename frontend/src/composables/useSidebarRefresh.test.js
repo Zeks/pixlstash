@@ -18,6 +18,7 @@ import { useSidebarRefresh } from "./useSidebarRefresh";
 const stores = vi.hoisted(() => ({
   invalidate: vi.fn(),
   fetchLocked: vi.fn(),
+  fetchHidden: vi.fn(),
   invalidateScopeCounts: vi.fn(),
   refreshCounts: vi.fn(),
 }));
@@ -26,6 +27,9 @@ vi.mock("../stores/useEntityListsStore", () => ({
 }));
 vi.mock("../stores/useLockedSetsStore", () => ({
   useLockedSetsStore: () => ({ fetch: stores.fetchLocked }),
+}));
+vi.mock("../stores/useHiddenSetsStore", () => ({
+  useHiddenSetsStore: () => ({ fetch: stores.fetchHidden }),
 }));
 vi.mock("../stores/useDedupStore", () => ({
   useDedupStore: () => ({
@@ -61,6 +65,7 @@ describe("useSidebarRefresh", () => {
     // Owing the sidebar does not hold back the stores.
     expect(stores.invalidate).toHaveBeenCalledTimes(2);
     expect(stores.fetchLocked).toHaveBeenCalledTimes(2);
+    expect(stores.fetchHidden).toHaveBeenCalledTimes(2);
     expect(stores.refreshCounts).toHaveBeenCalledTimes(2);
 
     const sidebar = { refreshSidebar: vi.fn() };

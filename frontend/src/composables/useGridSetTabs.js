@@ -50,7 +50,12 @@ export function useGridSetTabs({
     () => new Map((entityLists.pictureSets || []).map((s) => [Number(s.id), s])),
   );
 
-  /** The set rows a card draws as tabs. */
+  /** The set rows a card draws as tabs.
+   *
+   * A set the owner marked hidden still draws its tab: the mark only feeds the
+   * "Hidden sets" filter, which drops the set's pictures out of the grid; a
+   * card that IS shown draws all of its sets, hidden or not.
+   */
   function cardSetTabs(img) {
     if (isReadOnly.value || !gridStore.showSetTabs || !img?.id) return [];
     return cardSets(img.set_ids, setsById.value, viewedSetIds.value);

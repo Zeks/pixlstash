@@ -119,6 +119,7 @@ import { useEntityNamesStore } from "../../stores/useEntityNamesStore";
 import { useEntityListsStore } from "../../stores/useEntityListsStore";
 import { useSidebarStore } from "../../stores/useSidebarStore";
 import { useLockedSetsStore } from "../../stores/useLockedSetsStore";
+import { useHiddenSetsStore } from "../../stores/useHiddenSetsStore";
 import { useNoticeStore } from "../../stores/useNoticeStore";
 import { useSetTreeExpansion } from "../../composables/useSetTreeExpansion";
 import { useSectionCollapse } from "../../composables/useSectionCollapse";
@@ -158,6 +159,7 @@ const entityNames = useEntityNamesStore();
 const entityLists = useEntityListsStore();
 const sidebarStore = useSidebarStore();
 const lockedSetsStore = useLockedSetsStore();
+const hiddenSetsStore = useHiddenSetsStore();
 // Failures and outcomes report through the notice surface rather than a
 // blocking native alert() (docs/design/notice-surface.md §1).
 const noticeStore = useNoticeStore();
@@ -2570,6 +2572,22 @@ async function toggleSetLock(set) {
   }
 }
 
+// Mark a set hidden or shown. The mark persists per library in a config file
+// on the server, so no sidebar refresh is owed; it feeds only the "Hidden
+// sets" grid filter, which reacts to the store directly.
+async function toggleSetHidden(set) {
+  closeSidebarCtxMenu();
+  if (!set?.id) return;
+  try {
+    await hiddenSetsStore.toggle(set.id);
+  } catch (e) {
+    console.error("Failed to toggle set hidden", e);
+    noticeStore.error(`Couldn't mark ${set.name}. ${noticeDetail(e)}`, {
+      key: "set-hidden-toggle",
+    });
+  }
+}
+
 // Reset to automatic (#2148): a smart set drops the owner's own additions and
 // removals and holds what its filter matches again.
 async function resetSmartSet(set) {
@@ -3972,6 +3990,9 @@ function refreshSidebar(options = {}) {
   fetchSharedIds();
   fetchSidebarData();
   fetchLibraryFolders();
+  // The hidden-set marks ride the same triggers as the locked sets: a cheap
+  // coalesced read, owed to the set menu's check marks and the grid's tabs.
+  hiddenSetsStore.fetch();
 }
 
 async function fetchCharacterThumbnail(characterId) {
@@ -7521,6 +7542,29 @@ defineExpose({
           />
           <v-icon class="ctx-icon">mdi-filter-variant</v-icon>
           <span class="ctx-label-text">Reset to automatic</span>
+        </button>
+        <!-- Hidden set: a display mark the owner gives a set from here; it
+             persists per library in a config file beside the vault. The
+             check shows whether it is hidden now; the "Hidden sets" grid
+             filter reacts to the mark. It does not change how a card that is
+             shown is drawn - that picture still draws this set's tab. -->
+        <button
+          class="ctx-item"
+          role="menuitemcheckbox"
+          :aria-checked="
+            hiddenSetsStore.isHidden(sidebarCtxSet.id) ? 'true' : 'false'
+          "
+          :disabled="isReadOnly"
+          data-guide="sets-projects.hidden-set"
+          @click="toggleSetHidden(sidebarCtxSet)"
+        >
+          <v-icon class="ctx-icon">mdi-eye-off-outline</v-icon>
+          <span class="ctx-label-text">Hidden set</span>
+          <v-icon
+            v-if="hiddenSetsStore.isHidden(sidebarCtxSet.id)"
+            class="ctx-check"
+            >mdi-check</v-icon
+          >
         </button>
         <!-- A set still being built saves its build as it goes: locked, it
              could neither save nor be cancelled. -->

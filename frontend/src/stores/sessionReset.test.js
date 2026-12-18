@@ -29,10 +29,14 @@ const { axiosInstance } = vi.hoisted(() => ({
 // the chokepoint every store registers on. Only the transport is stubbed.
 vi.mock("axios", () => ({ default: { create: () => axiosInstance } }));
 
-const { getLockedMembers } = vi.hoisted(() => ({ getLockedMembers: vi.fn() }));
+const { getLockedMembers, getHiddenSetIds } = vi.hoisted(() => ({
+  getLockedMembers: vi.fn(),
+  getHiddenSetIds: vi.fn(),
+}));
 vi.mock("../api/pictureSets", async (importOriginal) => ({
   ...(await importOriginal()),
   getLockedMembers,
+  getHiddenSetIds,
 }));
 
 const { listCharacters } = vi.hoisted(() => ({ listCharacters: vi.fn() }));
@@ -49,6 +53,7 @@ vi.mock("../api/tags", async (importOriginal) => ({
 
 import { notifySessionReset } from "../utils/apiClient";
 import { useLockedSetsStore } from "./useLockedSetsStore";
+import { useHiddenSetsStore } from "./useHiddenSetsStore";
 import { useEntityNamesStore } from "./useEntityNamesStore";
 import { useEntityListsStore } from "./useEntityListsStore";
 import { useFilterListsStore } from "./useFilterListsStore";
@@ -351,6 +356,16 @@ const STORES = [
     isEmpty: (s) => s.sets.length === 0 && !s.isLocked(11),
   },
   {
+    // The hidden-set marks are the library's display preference: the next
+    // credential's set menu must not check the previous one's sets.
+    name: "useHiddenSetsStore",
+    use: useHiddenSetsStore,
+    seed: (s) => {
+      s.ids = [7, 12];
+    },
+    isEmpty: (s) => s.ids.length === 0 && !s.isHidden(7),
+  },
+  {
     name: "useEntityNamesStore",
     use: useEntityNamesStore,
     seed: (s) => {
@@ -565,6 +580,7 @@ const STORES = [
 beforeEach(() => {
   setActivePinia(createPinia());
   getLockedMembers.mockReset();
+  getHiddenSetIds.mockReset();
 });
 
 afterEach(() => {
@@ -624,6 +640,21 @@ describe("the caches repopulate for the next credential", () => {
     expect(store.isLocked(11)).toBe(false);
   });
 
+  it("useHiddenSetsStore reads the marks again after the reset", async () => {
+    const store = useHiddenSetsStore();
+    getHiddenSetIds.mockResolvedValue({ hidden_set_ids: [7] });
+    await store.fetch();
+    expect(store.isHidden(7)).toBe(true);
+
+    notifySessionReset("test");
+    expect(store.ids).toEqual([]);
+
+    getHiddenSetIds.mockResolvedValue({ hidden_set_ids: [99] });
+    await store.fetch();
+    expect(store.isHidden(99)).toBe(true);
+    expect(store.isHidden(7)).toBe(false);
+  });
+
   it("useFilterListsStore reads the tags again within the 30 s", async () => {
     const store = useFilterListsStore();
     listTags.mockResolvedValue([{ tag: "red hood", count: 3 }]);
@@ -667,6 +698,24 @@ describe("a response in flight across the reset is discarded", () => {
 
     expect(store.sets).toEqual([]);
     expect(store.isLocked(11)).toBe(false);
+  });
+
+  it("useHiddenSetsStore drops a read that started before the change", async () => {
+    const store = useHiddenSetsStore();
+    let release;
+    getHiddenSetIds.mockReturnValue(
+      new Promise((resolve) => {
+        release = () => resolve({ hidden_set_ids: [7] });
+      }),
+    );
+
+    const pending = store.fetch();
+    notifySessionReset("test");
+    release();
+    await pending;
+
+    expect(store.ids).toEqual([]);
+    expect(store.isHidden(7)).toBe(false);
   });
 
   it("useEntityListsStore drops a list read that started before the change", async () => {

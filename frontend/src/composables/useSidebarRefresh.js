@@ -3,6 +3,7 @@ import { isReadOnly } from "../utils/apiClient";
 import { useDedupStore } from "../stores/useDedupStore";
 import { useEntityListsStore } from "../stores/useEntityListsStore";
 import { useLockedSetsStore } from "../stores/useLockedSetsStore";
+import { useHiddenSetsStore } from "../stores/useHiddenSetsStore";
 
 const SIDEBAR_REFRESH_DEBOUNCE_MS = 150;
 const SIDEBAR_REFRESH_PICTURES_DEBOUNCE_MS = 800;
@@ -22,6 +23,7 @@ export function useSidebarRefresh({ sidebarRef }) {
   const dedupStore = useDedupStore();
   const entityListsStore = useEntityListsStore();
   const lockedSetsStore = useLockedSetsStore();
+  const hiddenSetsStore = useHiddenSetsStore();
 
   let sidebarRefreshDebounceTimeout = null;
   let sidebarRefreshPicturesDebounceTimeout = null;
@@ -64,6 +66,9 @@ export function useSidebarRefresh({ sidebarRef }) {
     // which also fires on a lock/unlock PATCH's CHANGED_PICTURES event). The store
     // coalesces overlapping fetches, so calling it here on every refresh is cheap.
     lockedSetsStore.fetch();
+    // The hidden-set marks share the same triggers: the set menu's check
+    // marks and the grid's set tabs read them, and the store coalesces.
+    hiddenSetsStore.fetch();
     // The duplicates badge rides the same triggers: an import, a stack or a
     // verdict all move the count, and every one of them already causes a sidebar
     // refresh. The per-scope cache goes with it, since a context menu opened

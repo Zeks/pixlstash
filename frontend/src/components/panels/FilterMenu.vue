@@ -39,6 +39,24 @@
           <span class="fm-check-label">Favourites only</span>
           <span class="fm-n">{{ formatCount(count("favourite=1")) }}</span>
         </label>
+        <!-- "Hidden sets": the sets the owner marked hidden from the set menu
+             (a local config file, so the grid filters the rows it fetched
+             rather than the count endpoint knowing them). The number is how
+             many sets are marked, not how many pictures that removes. -->
+        <label class="tbm-check fm-check">
+          <input
+            type="checkbox"
+            :checked="store.hiddenSetsFilter"
+            @change="store.hiddenSetsFilter = $event.target.checked"
+          />
+          <v-icon size="14" class="fm-fav-heart" aria-hidden="true"
+            >mdi-eye-off-outline</v-icon
+          >
+          <span class="fm-check-label">Hidden sets</span>
+          <span v-if="hiddenSetsStore.ids.length" class="fm-n">{{
+            hiddenSetsStore.ids.length
+          }}</span>
+        </label>
         <span class="fm-hint"
           >Narrows whatever you are looking at: a person, a set, a project, a
           search.</span
@@ -530,6 +548,7 @@ import { errorDetail } from "../../utils/apiError";
 import { listWorkflowCards, workflowCoverUrl } from "../../api/workflows";
 import { useFilterStore } from "../../stores/useFilterStore";
 import { useGridStore } from "../../stores/useGridStore";
+import { useHiddenSetsStore } from "../../stores/useHiddenSetsStore";
 import { useImportFoldersStore } from "../../stores/useImportFoldersStore";
 import { useSelectionStore } from "../../stores/useSelectionStore";
 import { useTagGroupsStore } from "../../stores/useTagGroupsStore";
@@ -568,6 +587,7 @@ const props = defineProps({
 
 const store = useFilterStore();
 const gridStore = useGridStore();
+const hiddenSetsStore = useHiddenSetsStore();
 const importFoldersStore = useImportFoldersStore();
 const selection = useSelectionStore();
 const tagGroups = useTagGroupsStore();

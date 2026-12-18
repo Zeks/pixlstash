@@ -1701,6 +1701,14 @@ ROUTE_POLICIES: dict[tuple[str, str], RoutePolicy] = {
     # ── picture_sets.py ─────────────────────────────────────────────────────
     ("GET", "/api/v1/picture_sets"): _LIST_AWARE,
     ("GET", "/api/v1/picture_sets/locked-members"): _LIST_AWARE,
+    ("GET", "/api/v1/picture_sets/hidden"): _LIST_AWARE,
+    ("PUT", "/api/v1/picture_sets/hidden"): RoutePolicy(
+        _OWNER,
+        justification=(
+            "Mark sets hidden/shown in this library's local config file; PUT "
+            "blocked for READ tokens; owner only"
+        ),
+    ),
     ("GET", "/api/v1/picture_sets/{id}"): RoutePolicy(_SET, id_param="id"),
     ("GET", "/api/v1/picture_sets/{id}/thumbnail"): RoutePolicy(_SET, id_param="id"),
     ("GET", "/api/v1/picture_sets/{id}/members"): RoutePolicy(_SET, id_param="id"),

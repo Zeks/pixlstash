@@ -158,3 +158,35 @@ export async function removePictureFromSet(setId, pictureId) {
 export async function getLockedMembers() {
   return unwrap(apiClient.get(setsUrl("/locked-members")));
 }
+
+/**
+ * The ids of the sets marked hidden in this library.
+ *
+ * The mark persists in a local config file beside the vault, not the
+ * database; the server prunes ids of sets it no longer holds.
+ *
+ * @returns {Promise<Object>} the response body, whose `hidden_set_ids` is
+ *   every set hidden now.
+ */
+export async function getHiddenSetIds() {
+  return unwrap(apiClient.get(setsUrl("/hidden")));
+}
+
+/**
+ * Mark sets hidden or shown in this library.
+ *
+ * The server answers with every set hidden after the call, so callers draw
+ * their check marks from one result rather than patching their own copy.
+ *
+ * @param {Array<number>} ids - the sets to mark.
+ * @param {boolean} hidden - true hides, false shows again.
+ * @returns {Promise<Object>} the response body.
+ */
+export async function setHiddenSets(ids, hidden) {
+  return unwrap(
+    apiClient.put(setsUrl("/hidden"), {
+      ids,
+      hidden: Boolean(hidden),
+    }),
+  );
+}

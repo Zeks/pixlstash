@@ -17,6 +17,13 @@ export const useFilterStore = defineStore("filter", () => {
   // "Favourites only" (`favourite=1`): the owner's hearted pictures, in
   // whatever the grid is showing.
   const favouriteOnlyFilter = ref(false);
+  // "Hidden sets": drop the pictures of the sets the owner marked hidden
+  // from the sidebar's set menu (GET/PUT /picture_sets/hidden). Client-side
+  // only - the ids live in a local config file, so the grid filters the rows
+  // it fetched (useGridFetch) instead of sending a query param. A hidden
+  // mark does not touch how a card is drawn: a picture that is shown still
+  // draws that set's tab.
+  const hiddenSetsFilter = ref(false);
   const smartScoreBucketFilter = ref(null);
   const resolutionBucketFilter = ref(null);
   const tagFilter = ref([]);
@@ -104,6 +111,7 @@ export const useFilterStore = defineStore("filter", () => {
     maxScoreFilter.value = null;
     unscoredOnlyFilter.value = false;
     favouriteOnlyFilter.value = false;
+    hiddenSetsFilter.value = false;
     smartScoreBucketFilter.value = null;
     resolutionBucketFilter.value = null;
     tagFilter.value = [];
@@ -133,6 +141,7 @@ export const useFilterStore = defineStore("filter", () => {
     maxScoreFilter,
     unscoredOnlyFilter,
     favouriteOnlyFilter,
+    hiddenSetsFilter,
     smartScoreBucketFilter,
     resolutionBucketFilter,
     tagFilter,
