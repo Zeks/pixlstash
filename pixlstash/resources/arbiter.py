@@ -436,21 +436,61 @@ class ResourceArbiter:
         lease._arbiter = self
         if not self._pixlstash_on_gpu:
             lease.on_cpu = True
+            logger.info(
+                "[VRAM_TRACE] light %s: on_cpu (pixlstash_on_gpu=False) need=%s",
+                label,
+                need,
+            )
             return self._admit_light(lease, "PixlStash runs on the CPU")
         self._refresh(cached=True, probes=False)
         with self._lock:
             lease.device = self._tenant_device(Tenant.PIXLSTASH)
             if lease.device is None:
                 lease.on_cpu = True
+                logger.info(
+                    "[VRAM_TRACE] light %s: on_cpu (no GPU) need=%s", label, need
+                )
                 return self._admit_light(lease, "no GPU")
             if self._checkpoint.suspended():
                 # Enforcing or not: a CUDA call now blocks for the whole
                 # training run, or kills the process (cuda_checkpoint).
                 logger.debug("Refused GPU memory to %s: CUDA is suspended", label)
+                logger.info("[VRAM_TRACE] light %s: REFUSED (CUDA suspended)", label)
                 return None
             refusal = self._light_refusal_locked(lease)
             if refusal is not None and self.enforcing:
                 logger.debug("Refused GPU memory to %s: %s", label, refusal)
+                # [VRAM_TRACE] temporary: the full admit arithmetic for one
+                # refusal, so a log reader sees why without re-deriving it.
+                held = sum(
+                    other.need_mb
+                    for other in self._granted_locked(Tenant.PIXLSTASH, lease.device)
+                )
+                reading = next(
+                    (d for d in self._devices if d.uuid == lease.device), None
+                )
+                budget = self._budget_locked(reading) if reading is not None else -1
+                waiting_heavy = [
+                    (other.label, (other.waiting_reason or {}).get("code"))
+                    for other in self._leases.values()
+                    if other is not lease
+                    and other.heavy
+                    and other.device == lease.device
+                    and other.state is LeaseState.WAITING
+                ]
+                logger.info(
+                    "[VRAM_TRACE] light %s: REFUSED (%s) need=%s cap=%s held=%s "
+                    "budget=%s free=%s total=%s waiting_heavy=%s",
+                    label,
+                    refusal,
+                    need,
+                    self._pixlstash_cap_mb,
+                    held,
+                    budget,
+                    reading.free_mb if reading is not None else -1,
+                    reading.total_mb if reading is not None else -1,
+                    waiting_heavy,
+                )
                 return None
             if refusal is not None:
                 logger.info(
@@ -458,6 +498,17 @@ class ResourceArbiter:
                     label,
                     refusal,
                 )
+            held = sum(
+                other.need_mb
+                for other in self._granted_locked(Tenant.PIXLSTASH, lease.device)
+            )
+            logger.info(
+                "[VRAM_TRACE] light %s: GRANTED need=%s held_after=%s cap=%s",
+                label,
+                need,
+                held + need,
+                self._pixlstash_cap_mb,
+            )
             return self._admit_light(lease, "fits")
 
     def note_on_cpu(self, label: str, worker_type: str | None = None) -> Lease:

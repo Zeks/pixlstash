@@ -623,12 +623,19 @@ class TagTask(BaseTask):
 
     def estimated_vram_mb(self) -> int:
         try:
-            return max(
+            estimate = max(
                 0,
                 self._tagging_workflow.estimated_incremental_vram_mb(
                     len(self._pictures)
                 ),
             )
+            logger.info(
+                "[VRAM_TRACE] tag task %s estimates %s MB for %d picture(s)",
+                self.id,
+                estimate,
+                len(self._pictures),
+            )
+            return estimate
         except Exception as exc:
             logger.debug(
                 "TagTask: VRAM estimate failed for %d picture(s); assuming 0: %s",

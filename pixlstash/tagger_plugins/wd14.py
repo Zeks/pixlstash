@@ -8,6 +8,7 @@
 import csv
 import os
 import threading
+import time
 
 import numpy as np
 import onnxruntime as ort
@@ -130,9 +131,19 @@ class WD14Service:
         with self._load_lock:
             if self.is_loaded():
                 return
+            t0 = time.perf_counter()
             self._init_onnx_session()
+            t_session = time.perf_counter()
             if self._rating_tags is None or self._general_tags is None:
                 self._load_tags()
+            logger.info(
+                "[VRAM_TRACE] wd14 model (re)loaded: %.1fs total (%.1fs ONNX "
+                "session, %.1fs tag list) on %s",
+                time.perf_counter() - t0,
+                t_session - t0,
+                time.perf_counter() - t_session,
+                self._device,
+            )
 
     def unload(self) -> None:
         """Release the ONNX session and tag list.

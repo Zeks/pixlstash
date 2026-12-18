@@ -394,6 +394,13 @@ class TaskRunner:
             need_mb = 0
         if task.queue_type != QueueType.GPU and need_mb <= 0:
             return True, None
+        logger.info(
+            "[VRAM_TRACE] task %s (%s) asks the arbiter: need=%s MB queue=%s",
+            task.id,
+            task.type,
+            need_mb,
+            task.queue_type,
+        )
         try:
             lease = self._arbiter.try_light(
                 task.type,
@@ -450,6 +457,13 @@ class TaskRunner:
             task.type,
             delay,
             need_mb,
+        )
+        logger.info(
+            "[VRAM_TRACE] task %s (%s) waits %.1fs for the GPU (attempt %s)",
+            task.id,
+            task.type,
+            delay,
+            attempts + 1,
         )
         timer = threading.Timer(delay, self._requeue, args=(task.id, work_queue))
         timer.daemon = True
@@ -515,6 +529,12 @@ class TaskRunner:
         """
         try:
             lease.release()
+            logger.info(
+                "[VRAM_TRACE] task %s (%s) gives its lease back (on_cpu=%s)",
+                task.id,
+                task.type,
+                lease.on_cpu,
+            )
         except Exception as exc:
             logger.error(
                 "Task %s (%s) could not give back its GPU lease: %s",

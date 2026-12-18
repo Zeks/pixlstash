@@ -3311,6 +3311,10 @@ class Vault:
         with self._aggressive_unload_lock:
             now = time.time()
             if now - self._last_aggressive_unload_at < self.AGGRESSIVE_UNLOAD_INTERVAL:
+                logger.debug(
+                    "[VRAM_TRACE] aggressive unload skipped: %.0fs since the last one",
+                    now - self._last_aggressive_unload_at,
+                )
                 return
             for snapshot in progress.values():
                 status = snapshot.get("status")
@@ -3329,6 +3333,13 @@ class Vault:
                     remaining = max(0, int(remaining))
 
                 if remaining > 0 or (total > 0 and current < total):
+                    logger.debug(
+                        "[VRAM_TRACE] aggressive unload skipped: worker still has "
+                        "work (%s/%s, remaining %s)",
+                        status,
+                        current,
+                        remaining,
+                    )
                     return
             # The snapshot only sees planner in-flight counts. A task submitted
             # straight to the runner (an interactive retag or redescribe) is
@@ -3340,9 +3351,19 @@ class Vault:
                 self._task_runner is not None
                 and self._task_runner.has_active_gpu_tasks()
             ):
+                logger.debug(
+                    "[VRAM_TRACE] aggressive unload skipped: the runner still has "
+                    "an active GPU task"
+                )
                 return
+            since_last = now - self._last_aggressive_unload_at
             self._last_aggressive_unload_at = now
 
+        logger.warning(
+            "[VRAM_TRACE] all workers idle; aggressively unloading models "
+            "(%.0fs since the last unload)",
+            since_last,
+        )
         logger.warning("All workers idle; aggressively unloading models.")
         # The setting can be switched back on while the unload waits.
         self._unload_models_on_worker(when=lambda: not self._keep_models_in_memory)
@@ -3443,6 +3464,11 @@ class Vault:
         """
         if self._task_runner is None or self._closed:
             return []
+        logger.info(
+            "[VRAM_TRACE] yielding the GPU for a heavy lease: %s (%s)",
+            lease.id,
+            lease.label,
+        )
         if self._work_planner is not None:
             self._yield_holds.add(lease.id)
             self._work_planner.hold(lease.id, None)

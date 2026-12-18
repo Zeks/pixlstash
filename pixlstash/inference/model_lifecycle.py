@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import threading
+import time
 
 from pixlstash.pixl_logging import get_logger
 from pixlstash.utils.model_utils import trim_process_memory
@@ -88,6 +89,16 @@ class ModelLifecycleManager:
             florence_service: Optional :class:`Florence2Service` to unload.
         """
         logger.warning("ModelLifecycleManager.aggressive_unload() called.")
+        resident = {
+            "clip": clip_service is not None and clip_service.is_loaded(),
+            "wd14": wd14_service is not None and wd14_service.is_loaded(),
+            "sbert": sbert_service is not None and sbert_service.is_loaded(),
+            "pixlstash_tagger": pixlstash_tagger_service is not None
+            and pixlstash_tagger_service.is_loaded(),
+            "florence": florence_service is not None
+            and florence_service._model is not None,
+        }
+        t0 = time.perf_counter()
         try:
             if clip_service is not None:
                 clip_service.unload()
@@ -104,9 +115,18 @@ class ModelLifecycleManager:
         except Exception as exc:
             logger.warning("Exception during aggressive unload: %s", exc)
 
+        t_sessions = time.perf_counter()
         empty_device_cache()
         gc.collect()
         trim_process_memory()
+        logger.warning(
+            "[VRAM_TRACE] aggressive unload took %.1fs total (%.1fs model "
+            "sessions, %.1fs cache/gc/trim); models resident before: %s",
+            time.perf_counter() - t0,
+            t_sessions - t0,
+            time.perf_counter() - t_sessions,
+            resident,
+        )
 
     def safe_idle_unload(
         self,
