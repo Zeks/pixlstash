@@ -1533,7 +1533,9 @@ import {
 import { getPictureRecipe } from "../../api/comfyui";
 import { recipeForPanel } from "../../utils/pictureRecipe.js";
 import { listProjects } from "../../api/projects";
+import { useFilterStore } from "../../stores/useFilterStore";
 import { useGenStackPrefsStore } from "../../stores/useGenStackPrefsStore";
+import { useHiddenSetsStore } from "../../stores/useHiddenSetsStore";
 import { useLockedSetsStore } from "../../stores/useLockedSetsStore";
 import { useNoticeStore } from "../../stores/useNoticeStore";
 import { useUpscaleStore } from "../../stores/useUpscaleStore";
@@ -2674,6 +2676,71 @@ watch(open, (value) => {
     fetchCharacters();
   }
 });
+
+// ── The "Hidden sets" filter, which moves while the lightbox is open ───────
+// The one grid filter the grid derives client-side (the marks live in a local
+// config file), and the left sidebar - the set menu's "Hidden set" toggle -
+// stays visible under the non-detached lightbox. So the exclusion can move
+// while the lightbox is open: the grid's own rebuild drops or restores rows in
+// the live list, but the snapshot frozen on open keeps walking the sequence it
+// captured - pictures that are hidden now still turn up under the filmstrip
+// and ← and → until the lightbox is closed and reopened. Re-freeze the
+// snapshot from the live list whenever the filter's state moves. Post-flush,
+// so the grid's rebuild (its watch on the same state, created first) has
+// landed in the `allImages` prop by the time this reads it.
+const filterStore = useFilterStore();
+const hiddenSetsStore = useHiddenSetsStore();
+
+function reFreezeForHiddenSetsFilter() {
+  const live = Array.isArray(allImages.value) ? allImages.value : [];
+  const next = filterStore.hiddenSetsFilter
+    ? live.filter((img) => !hiddenSetsStore.pictureInHiddenSet(img))
+    : live.slice();
+  const oldList = Array.isArray(frozenAllImages.value)
+    ? frozenAllImages.value
+    : [];
+  const currentId = image.value?.id != null ? String(image.value.id) : null;
+  const nextIds = new Set(
+    next.map((img) => (img?.id != null ? String(img.id) : "")),
+  );
+  frozenAllImages.value = next;
+  if (currentId == null || nextIds.has(currentId)) return;
+  // The picture on screen just left the sequence: like a delete (#2346), move
+  // on to the next survivor, else the previous one. Without this the index
+  // lookup misses and ← and → no-op with the position label blank. No
+  // survivor (every picture excluded) keeps the picture on screen: there is
+  // nowhere else to be.
+  const at = oldList.findIndex(
+    (item) => item?.id != null && String(item.id) === currentId,
+  );
+  let survivorId = null;
+  if (at !== -1) {
+    for (let i = at + 1; i < oldList.length && survivorId == null; i += 1) {
+      if (nextIds.has(String(oldList[i]?.id ?? "")))
+        survivorId = oldList[i].id;
+    }
+    for (let i = at - 1; i >= 0 && survivorId == null; i -= 1) {
+      if (nextIds.has(String(oldList[i]?.id ?? "")))
+        survivorId = oldList[i].id;
+    }
+  }
+  if (survivorId != null) setLightboxImageById(survivorId);
+}
+
+watch(
+  [
+    () => filterStore.hiddenSetsFilter,
+    () => [...hiddenSetsStore.idSet].join(","),
+  ],
+  ([on], [prevOn]) => {
+    if (!open.value) return;
+    // Marks moved while the filter is off: nothing was excluded, nothing can
+    // newly be - the same guard the grid's own rebuild uses.
+    if (!on && on === prevOn) return;
+    reFreezeForHiddenSetsFilter();
+  },
+  { flush: "post" },
+);
 
 watch(
   lightboxPluginOptions,
