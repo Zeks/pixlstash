@@ -48,6 +48,12 @@ ORT_ARENA_SHARE = {
 WD14_BASE_MB = 900
 WD14_PER_ITEM_MB = 220
 
+#: On-disk size of the model the WD14 pairs above were measured against, in
+#: MiB. The installed ``model.onnx`` is measured at session load and the pairs
+#: scaled by that ratio, so the batch limit follows the model that is actually
+#: in the slot rather than the one the constants were calibrated on.
+WD14_REFERENCE_WEIGHTS_MB = 377
+
 #: WD14's figures above are **CUDA** measurements and are reused unchanged on
 #: the CoreML path, where they are **unverified**. ORT's arena accounting on
 #: CoreML is not comparable to a CUDA context plus torch allocations, so these
@@ -115,6 +121,10 @@ class VramBudget:
     def __init__(self, device: str) -> None:
         self._device = device
         self._max_vram_usage_mb: int | None = None
+        # The installed WD14 model's size as a multiple of the reference model
+        # the cost pairs were measured on; 1.0 until the service measures the
+        # file on disk.
+        self._wd14_weights_scale: float = 1.0
 
     @property
     def device(self) -> str:
@@ -255,17 +265,77 @@ class VramBudget:
             options["gpu_mem_limit"] = limit_mb * 1024**2
         return options
 
+    def set_wd14_weights_mb(self, weights_mb: float | None) -> None:
+        """Record the installed WD14 model's size and scale the cost pairs.
+
+        The WD14 process and arena figures are measured on the bundled
+        wd-convnext-tagger-v3 (``WD14_REFERENCE_WEIGHTS_MB`` on disk). A model
+        put in its place holds proportionally more or less of the budget, and
+        its per-image cost follows the model size to first order at the fixed
+        448 px input - so both the base and the per-item figures are scaled by
+        the ratio. The OOM split in ``WD14Service._run_batch`` remains the
+        runtime correction if the estimate still falls short.
+
+        The ratio is clamped to [0.5, 8] so a truncated or heavily quantised
+        file cannot produce a batch cap from a degenerate model, and a warning
+        is logged when the clamp engages; a deviation beyond 5 % from the
+        bundled model is logged at load so an owner who swapped the file can
+        see the effect.
+
+        Args:
+            weights_mb: On-disk size of ``model.onnx`` in MiB, or ``None`` to
+                reset to the reference model.
+        """
+        if weights_mb is None or weights_mb <= 0:
+            self._wd14_weights_scale = 1.0
+            return
+        scale = float(weights_mb) / WD14_REFERENCE_WEIGHTS_MB
+        clamped = min(8.0, max(0.5, scale))
+        if clamped != scale:
+            logger.warning(
+                "WD14 model is %.0f MiB, %.1fx the bundled wd-convnext-tagger-v3 "
+                "(%d MiB): outside the [0.5x, 8x] range the cost model scales "
+                "across, so its VRAM cost is clamped.",
+                weights_mb,
+                scale,
+                WD14_REFERENCE_WEIGHTS_MB,
+            )
+        elif abs(scale - 1.0) > 0.05:
+            logger.info(
+                "WD14 model is %.0f MiB, %.2fx the bundled wd-convnext-tagger-v3; "
+                "its VRAM cost model scales with the model.",
+                weights_mb,
+                scale,
+            )
+        self._wd14_weights_scale = clamped
+
+    def wd14_weights_scale(self) -> float:
+        """The installed model's size as a multiple of the reference model."""
+        return self._wd14_weights_scale
+
+    def wd14_process_mb(self) -> tuple[int, int]:
+        """The installed model's ``(base_mb, per_item_mb)`` process cost, in MiB.
+
+        The calibrated pair scaled by :meth:`wd14_weights_scale`; the reference
+        model itself answers the constants unchanged.
+        """
+        scale = self.wd14_weights_scale()
+        return (
+            max(1, int(round(WD14_BASE_MB * scale))),
+            max(1, int(round(WD14_PER_ITEM_MB * scale))),
+        )
+
     def wd14_arena_limit_mb(self) -> int:
         """MiB WD14's ORT arena needs for the batch this budget will hand it.
 
         Two models, deliberately: the batch is sized against the **process**
-        pair (:data:`WD14_BASE_MB` / :data:`WD14_PER_ITEM_MB`), because that is
-        what the scheduler admits work against and what
-        ``limited_batch_cap`` is calibrated for; the resulting batch is then
-        costed against the **arena** pair, because ``gpu_mem_limit`` governs
-        only the CUDA EP's allocator. Sizing with one and capping with the
-        other is the whole point - and using the process pair for both is what
-        made this overshoot.
+        pair (:meth:`wd14_process_mb`), because that is what the scheduler
+        admits work against and what ``limited_batch_cap`` is calibrated for;
+        the resulting batch is then costed against the **arena** pair, because
+        ``gpu_mem_limit`` governs only the CUDA EP's allocator. Sizing with one
+        and capping with the other is the whole point - and using the process
+        pair for both is what made this overshoot. Both pairs are scaled by
+        the installed model's size (see :meth:`set_wd14_weights_mb`).
 
         The batch is clamped to :data:`MAX_CONCURRENT_GPU_IMAGES`, the most
         the workflow ever runs at once, so a large budget does not inflate the
@@ -277,11 +347,16 @@ class VramBudget:
         """
         if self._max_vram_usage_mb is None:
             return 0
+        base_mb, per_item_mb = self.wd14_process_mb()
         batch = min(
             MAX_CONCURRENT_GPU_IMAGES,
-            self.limited_batch_cap(WD14_BASE_MB, WD14_PER_ITEM_MB),
+            self.limited_batch_cap(base_mb, per_item_mb),
         )
-        return WD14_ARENA_BASE_MB + WD14_ARENA_PER_ITEM_MB * batch
+        scale = self.wd14_weights_scale()
+        return (
+            max(1, int(round(WD14_ARENA_BASE_MB * scale)))
+            + max(1, int(round(WD14_ARENA_PER_ITEM_MB * scale))) * batch
+        )
 
     def limited_batch_cap(self, base_mb: int, per_item_mb: int) -> int:
         """Return the maximum batch size that fits within the configured budget.

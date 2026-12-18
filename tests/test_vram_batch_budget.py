@@ -10,6 +10,7 @@ from pixlstash.inference.vram_budget import (
     VramBudget,
     WD14_BASE_MB,
     WD14_PER_ITEM_MB,
+    WD14_REFERENCE_WEIGHTS_MB,
 )
 from pixlstash.inference.engine import (
     _MAX_CONCURRENT_BY_DEVICE,
@@ -58,6 +59,7 @@ def _build_workflow_for_budget_tests(
     vram_budget = VramBudget.__new__(VramBudget)
     vram_budget._device = device
     vram_budget._max_vram_usage_mb = budget_mb
+    vram_budget._wd14_weights_scale = 1.0
     engine = _FakeEngine(vram_budget, _FakeWD14Service(onnx_capacity), device=device)
     return TaggingWorkflow(
         engine=engine,
@@ -273,6 +275,7 @@ def test_ort_session_options_cap_the_arena_only_when_a_budget_is_set():
     budgeted = VramBudget.__new__(VramBudget)
     budgeted._device = "cuda"
     budgeted._max_vram_usage_mb = 8192
+    budgeted._wd14_weights_scale = 1.0
     options = budgeted.ort_cuda_provider_options(ORT_ARENA_SHARE["wd14"])
     assert options["gpu_mem_limit"] == int(8192 * 0.40) * 1024**2
     assert options["arena_extend_strategy"] == "kSameAsRequested"
@@ -308,6 +311,7 @@ def _budget(budget_mb: int) -> VramBudget:
     budget = VramBudget.__new__(VramBudget)
     budget._device = "cuda"
     budget._max_vram_usage_mb = budget_mb
+    budget._wd14_weights_scale = 1.0
     return budget
 
 
@@ -409,6 +413,49 @@ def test_the_batch_sizer_is_untouched_by_the_arena_work():
             MAX_CONCURRENT_GPU_IMAGES,
             budget.limited_batch_cap(WD14_BASE_MB, WD14_PER_ITEM_MB),
         )
+
+
+def test_the_batch_limit_follows_the_installed_model_size():
+    """A heavier model.onnx in the slot shrinks the batch; a lighter one grows it.
+
+    The batch used to be sized from constants calibrated on the bundled
+    wd-convnext-tagger-v3 no matter what file occupied the slot, so a heavier
+    model was given a batch sized for a lighter one until an OOM split taught
+    it otherwise.
+    """
+    reference = _build_workflow_for_budget_tests(budget_mb=4096, onnx_capacity=64)
+    heavier = _build_workflow_for_budget_tests(budget_mb=4096, onnx_capacity=64)
+    heavier._engine.vram_budget.set_wd14_weights_mb(WD14_REFERENCE_WEIGHTS_MB * 2)
+    lighter = _build_workflow_for_budget_tests(budget_mb=4096, onnx_capacity=64)
+    lighter._engine.vram_budget.set_wd14_weights_mb(WD14_REFERENCE_WEIGHTS_MB / 2)
+
+    reference_batch = reference.effective_wd14_batch_size()
+    assert lighter.effective_wd14_batch_size() > reference_batch
+    assert reference_batch > heavier.effective_wd14_batch_size()
+    # The suggested task size - what the task manager actually chunks work
+    # into - follows the same cap.
+    assert (
+        heavier.suggested_task_size()
+        < reference.suggested_task_size()
+        < lighter.suggested_task_size()
+    )
+
+
+def test_set_wd14_weights_mb_clamps_degenerate_sizes_and_resets_on_none():
+    budget = _budget(4096)
+    # 16 MiB is 0.04x the reference model: a truncated or quantised-down file,
+    # not a different model. The clamp keeps it at the floor.
+    budget.set_wd14_weights_mb(16)
+    assert budget.wd14_process_mb() == (
+        max(1, round(WD14_BASE_MB * 0.5)),
+        max(1, round(WD14_PER_ITEM_MB * 0.5)),
+    )
+    # None resets to the reference model.
+    budget.set_wd14_weights_mb(None)
+    assert budget.wd14_process_mb() == (WD14_BASE_MB, WD14_PER_ITEM_MB)
+    # A sane larger model scales exactly by its ratio.
+    budget.set_wd14_weights_mb(WD14_REFERENCE_WEIGHTS_MB * 2)
+    assert budget.wd14_process_mb() == (WD14_BASE_MB * 2, WD14_PER_ITEM_MB * 2)
 
 
 def test_the_arena_floor_never_shrinks_the_share_or_survives_an_unset_budget():

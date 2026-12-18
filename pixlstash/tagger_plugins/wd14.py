@@ -273,6 +273,13 @@ class WD14Service:
                 f"ONNX model not found: {onnx_path}. "
                 "Re-download with force_download=True."
             )
+        # The batch limit follows the model in the slot, not the one the
+        # budget's cost pair was calibrated on: measure what is actually on
+        # disk before the session is built, whose arena options read the
+        # budget.
+        self._vram_budget.set_wd14_weights_mb(
+            os.path.getsize(onnx_path) / (1024 * 1024)
+        )
         logger.debug("Initialising WD14 tagger with device: %s", self._device)
         # One ladder, in pixlstash.utils.accelerator, rather than a chain of
         # provider tests here: this one knew about OpenVINO, CUDA and ROCm and
@@ -425,9 +432,9 @@ class WD14Service:
                 # failure and tells the user. Returned as no tags, it would
                 # complete the task and the same pictures would come back.
                 raise
-            # The batch size and the arena cap are sized from the bundled
-            # model's footprint, so a heavier model put in its place can need
-            # a smaller batch than it was given.
+            # The batch size and the arena cap are scaled from the model's
+            # measured size, so a heavy model whose cost the scaled pair still
+            # underestimates lands here.
             half = len(path_imgs) // 2
             self._batch_limit = min(self._batch_limit or half, half)
             logger.warning(

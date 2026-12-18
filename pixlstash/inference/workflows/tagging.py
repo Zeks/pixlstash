@@ -14,8 +14,6 @@ from pixlstash.inference.vram_budget import (
     PIXLSTASH_TAGGER_MPS_BASE_MB,
     PIXLSTASH_TAGGER_MPS_PER_ITEM_FP16_MB,
     PIXLSTASH_TAGGER_MPS_PER_ITEM_MB,
-    WD14_BASE_MB,
-    WD14_PER_ITEM_MB,
 )
 from pixlstash.pixl_logging import get_logger
 from pixlstash.tagger_plugins.pixlstash_tagger import (
@@ -727,11 +725,10 @@ class TaggingWorkflow:
         onnx_cap = self._engine.wd14_service.batch_capacity()
         wd14_batch = min(max_concurrent, onnx_cap)
         if is_accelerated(self._engine.device):
+            base_mb, per_item_mb = self._engine.vram_budget.wd14_process_mb()
             wd14_batch = min(
                 wd14_batch,
-                self._vram_limited_batch_cap(
-                    base_mb=WD14_BASE_MB, per_item_mb=WD14_PER_ITEM_MB
-                ),
+                self._vram_limited_batch_cap(base_mb=base_mb, per_item_mb=per_item_mb),
             )
         return max(1, int(wd14_batch))
 
@@ -779,10 +776,11 @@ class TaggingWorkflow:
         # and this gate used to switch it off there entirely.
         if is_accelerated(self._engine.device):
             if self._use_wd14:
+                base_mb, per_item_mb = self._engine.vram_budget.wd14_process_mb()
                 max_concurrent = min(
                     max_concurrent,
                     self._vram_limited_batch_cap(
-                        base_mb=WD14_BASE_MB, per_item_mb=WD14_PER_ITEM_MB
+                        base_mb=base_mb, per_item_mb=per_item_mb
                     ),
                 )
             if self._use_pixlstash_tagger:
@@ -835,7 +833,8 @@ class TaggingWorkflow:
         candidates = [1200]
         if self._use_wd14:
             wd14_batch = min(self.effective_wd14_batch_size(), image_count)
-            candidates.append(WD14_BASE_MB + WD14_PER_ITEM_MB * wd14_batch)
+            base_mb, per_item_mb = self._engine.vram_budget.wd14_process_mb()
+            candidates.append(base_mb + per_item_mb * wd14_batch)
         if self._use_pixlstash_tagger:
             custom_batch = min(
                 self.effective_pixlstash_tagger_batch_size(), image_count
@@ -852,7 +851,8 @@ class TaggingWorkflow:
                 self.effective_wd14_batch_size(),
                 max(1, int(image_count or 1)),
             )
-            candidates.append(WD14_PER_ITEM_MB * wd14_batch)
+            _, per_item_mb = self._engine.vram_budget.wd14_process_mb()
+            candidates.append(per_item_mb * wd14_batch)
         if self._use_pixlstash_tagger:
             custom_batch = min(
                 self.effective_pixlstash_tagger_batch_size(),
