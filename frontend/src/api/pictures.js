@@ -419,6 +419,22 @@ export async function listPictureDetections(id) {
 }
 
 /**
+ * The workflow one picture was made with, as the listing's `?workflow=`
+ * answers it: the id a filter sends and the name its chip draws it with.
+ *
+ * The grid's "All from this workflow" asks this before it sets the filter, so
+ * the filter's chip is labelled the way the Workflows screen calls the card.
+ *
+ * @param {number|string} id
+ * @returns {Promise<{workflow_id: string|null, name: string|null}>} both null
+ *   when the picture was made by no workflow this machine knows (A1111, a
+ *   photo, a graph not filed yet).
+ */
+export async function getPictureWorkflow(id) {
+  return unwrap(apiClient.get(`/pictures/${id}/workflow`));
+}
+
+/**
  * Read the text found in a picture (OCR), one entry per word with its box.
  * @param {number|string} id
  * @param {Object} [options]

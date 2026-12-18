@@ -111,6 +111,9 @@ const CONTEXT_ONLY_SINGLE_IMAGE_ACTIONS = [
   'Open with',
   'Find similar faces',
   'Remove all shares',
+  // Filters to the one right-clicked picture's workflow; a multi-selection
+  // has no single "this workflow" to name.
+  'All from this workflow',
 ]
 
 // The entries gated on `comfyuiConfigured` are deliberately NOT asserted here.

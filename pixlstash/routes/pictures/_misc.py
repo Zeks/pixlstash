@@ -24,6 +24,7 @@ from pixlstash.db_models import (
 from pixlstash.hub.workflow_card_reads import (
     run_filed_workflow_ids,
     variant_workflows,
+    workflow_of_variant,
 )
 from pixlstash.pixl_logging import get_logger
 from pixlstash.scoring import (
@@ -194,6 +195,17 @@ class PictureWorkflowResponse(BaseModel):
     variants: list[PictureWorkflowVariant]
 
 
+class PictureWorkflowCard(BaseModel):
+    # The id `GET /pictures?workflow=` lists this picture by - the grid's
+    # "All from this workflow" builds its filter from it. None when the
+    # picture was made by no workflow this hub knows: an A1111 file, a photo,
+    # or a graph not filed yet.
+    workflow_id: Optional[str] = None
+    # What the Workflows screen calls it, for the filter chip's label; None
+    # when the card has no name of its own.
+    name: Optional[str] = None
+
+
 def _embedded_loras(server, pic_id: int) -> list[dict] | None:
     """The LoRA loaders in *pic_id*'s own ``prompt`` chunk, along the model path.
 
@@ -228,6 +240,38 @@ def _embedded_loras(server, pic_id: int) -> list[dict] | None:
         {"node_id": str(slot["node_id"]), "name": slot["name"]}
         for slot in read_lora_chain_untyped(graph)["loaders"]
     ]
+
+
+def _workflow_display_name(server, workflow_id: str) -> Optional[str]:
+    """What the Workflows screen calls *workflow_id*, or None where it has none.
+
+    The screen's own read and naming (`GET /workflows`' `read_grid` and
+    `_display_names`), so a filter chip and the card behind it cannot name the
+    same workflow two ways. A name is a label, not the answer: a hub that will
+    not read reports the id without one rather than failing the read the grid
+    still needs.
+    """
+    try:
+        # Local: `routes.workflows` is late in the import chain (it imports
+        # the ws broadcaster, which imports this package), so a top-level
+        # import here is a cycle. The screen's own read, on purpose.
+        from pixlstash.routes.workflows import _display_names
+        from pixlstash.services.workflow_card_service import read_grid
+
+        # include_* both: a hidden or one-off workflow still needs its name,
+        # whatever the Workflows screen's own filters currently hide.
+        grid = read_grid(
+            server.hub, server.vault, include_hidden=True, include_one_offs=True
+        )
+        return _display_names(grid.figures).get(workflow_id)
+    except Exception as exc:
+        logger.warning(
+            "Could not read the display name for workflow %s: %s; "
+            "reporting it without a name.",
+            workflow_id,
+            exc,
+        )
+        return None
 
 
 class OpenLocationResponse(BaseModel):
@@ -540,6 +584,51 @@ def register_routes(router, server):
             )
         result.sort(key=lambda w: (-w["picture_count"], w["workflow_id"]))
         return result
+
+    @router.get(
+        "/pictures/{id}/workflow",
+        include_in_schema=False,
+        summary="The workflow one picture was made with",
+        response_model=PictureWorkflowCard,
+        responses={404: {"description": "No such picture."}},
+    )
+    def get_picture_workflow(request: Request, id: int):
+        """The workflow behind one picture, as the listing's `?workflow=` answers it.
+
+        The grid's "All from this workflow" asks this before it sets its filter,
+        and the filter must list the picture it was built from: the resolution
+        is therefore `routes/comfyui._picture_workflow`'s - a picture a run
+        filed on its workflow answers with that workflow while it lives, and
+        every other one with the card its variant is on - which is the listing's
+        own resolution run the other way from the same tables.
+
+        Registered in `_misc`, ahead of `_crud`, for the reason the package's
+        `__init__` documents: the `{id}/{field}` catch-all it would otherwise
+        meet answers `workflow` as a field read.
+        """
+        pics = server.vault.db.run_immediate_read_task(
+            Picture.find,
+            id=id,
+            select_fields=["id", "workflow_structural_hash", "run_workflow_id"],
+        )
+        if not pics:
+            raise HTTPException(status_code=404, detail="Unknown picture.")
+        pic = pics[0]
+        hub = getattr(server, "hub", None)
+        if hub is None:
+            return PictureWorkflowCard()
+        made_by = pic.run_workflow_id
+        if made_by and made_by in run_filed_workflow_ids(hub):
+            workflow_id = made_by
+        elif pic.workflow_structural_hash:
+            workflow_id = workflow_of_variant(hub, pic.workflow_structural_hash)
+        else:
+            workflow_id = None
+        if not workflow_id:
+            return PictureWorkflowCard()
+        return PictureWorkflowCard(
+            workflow_id=workflow_id, name=_workflow_display_name(server, workflow_id)
+        )
 
     @router.get(
         "/pictures/likeness-groups",

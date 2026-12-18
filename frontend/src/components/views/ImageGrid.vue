@@ -158,6 +158,7 @@
       @delete-selected="deleteSelected"
       @move-to-library="moveSelectedToLibrary"
       @open-tag-panel="handleContextMenuOpenTagPanel"
+      @all-from-workflow="allFromWorkflow"
       @open-plugin-panel="handleContextMenuOpenPluginPanel"
       @make-more="makeMoreLikeSelection"
       @run-workflow="runWorkflowOnSelection"
@@ -208,6 +209,7 @@
       @delete-selected="handleLightboxDelete()"
       @remove-from-group="handleLightboxScrapheapRestore"
       @use-as-input="runWorkflowOnPicture"
+      @all-from-workflow="allFromWorkflow"
       @open-with="openPictureInApp"
       @show-in-folder="showPictureInFolder"
     />
@@ -1564,6 +1566,7 @@ import { useMultiSelect } from "../../composables/useMultiSelect.js";
 import { useGridDragDrop } from "../../composables/useGridDragDrop.js";
 import { useStackOrdering } from "../../composables/useStackOrdering.js";
 import { useGridFetch } from "../../composables/useGridFetch.js";
+import { usePictureWorkflowFilter } from "../../composables/usePictureWorkflowFilter";
 import { useGridScoring } from "../../composables/useGridScoring.js";
 import { useGridKeyboardNav } from "../../composables/useGridKeyboardNav.js";
 import { debounce } from "../../utils/utils";
@@ -1595,6 +1598,10 @@ const searchStore = useSearchStore();
 const gridStore = useGridStore();
 const sidebarStore = useSidebarStore();
 const userPrefsStore = useUserPrefsStore();
+// The right-click "All from this workflow": set the workflow filter from the
+// one picture under the cursor and let the grid's fetch apply it beside the
+// rest of the current filters.
+const { allFromWorkflow } = usePictureWorkflowFilter();
 // The 2.0 checklist ticks a gesture when it is done for real (#2145).
 
 const emit = defineEmits([

@@ -1029,6 +1029,9 @@ ROUTE_POLICIES: dict[tuple[str, str], RoutePolicy] = {
     ("GET", "/api/v1/pictures/{id}/{field}"): RoutePolicy(_PIC, id_param="id"),
     ("GET", "/api/v1/pictures/{id}/anomaly_region"): RoutePolicy(_PIC, id_param="id"),
     ("GET", "/api/v1/pictures/{id}/text"): RoutePolicy(_PIC, id_param="id"),
+    # One picture's workflow, for the grid's "All from this workflow": a read
+    # of derived data (the picture's own filing), nothing the owner wrote.
+    ("GET", "/api/v1/pictures/{id}/workflow"): RoutePolicy(_PIC, id_param="id"),
     # Re-reads one picture's text: derived data only, nothing the owner wrote is
     # touched. Same class as the other per-picture mutations; READ tokens are
     # refused earlier by the middleware (POST not in READ_SAFE).

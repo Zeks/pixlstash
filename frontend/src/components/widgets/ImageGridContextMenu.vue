@@ -467,6 +467,25 @@
           <span class="ctx-shortcut" aria-hidden="true">T</span>
         </button>
 
+        <!-- All from this workflow: filter the grid to every picture the
+             right-clicked picture's workflow made. Single-picture only, like
+             Share image - a multi-selection has no one "this workflow" to
+             name - so it is context-only rather than mirrored into
+             SelectionMenu.vue (menu-parity.spec.js lists it as such). A filter
+             is a view change, not a write, so it stays live read-only. -->
+        <button
+          v-if="contextImage?.id && selectedImageIds.length === 1"
+          class="ctx-item"
+          @click="onAction('all-from-workflow', contextImage.id)"
+        >
+          <Tooltip
+            text="Filter the grid to every picture this workflow made"
+            activator="parent"
+          />
+          <v-icon class="ctx-icon">mdi-workflow</v-icon>
+          All from this workflow
+        </button>
+
         <!-- Analyse ▸: what reads the picture. Segment and Detect faces
              again are always there, so the group always has rows. -->
         <div
@@ -1072,6 +1091,7 @@ const emit = defineEmits([
   "delete-selected",
   "move-to-library",
   "open-tag-panel",
+  "all-from-workflow",
   "open-plugin-panel",
   "make-more",
   "run-workflow",

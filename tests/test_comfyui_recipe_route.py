@@ -409,6 +409,14 @@ def _a1111_png_bytes(parameters: str, colour: tuple[int, int, int]) -> bytes:
     return buf.getvalue()
 
 
+def _plain_png_bytes(colour: tuple[int, int, int]) -> bytes:
+    """A PNG with no text chunks at all: a photo, made by no workflow."""
+    img = Image.new("RGB", (256, 256), colour)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def _upload_one(client, name: str, data: bytes) -> int:
     """Import one picture and return its id."""
     st = upload_pictures_and_wait(
@@ -990,6 +998,94 @@ class TestTheReadOnlyWorkflowListing:
         assert ("GET", f"{API}/pictures/workflows") in api_endpoint_set(server.api)
         policy = ROUTE_POLICIES[("GET", f"{API}/pictures/workflows")]
         assert policy.policy is AccessPolicy.SCOPED_LIST and policy.scope_aware
+
+
+class TestThePictureWorkflow:
+    """`GET /pictures/{id}/workflow`: the listing's `?workflow=`, run per picture.
+
+    The grid's "All from this workflow" builds its filter from the id this route
+    answers, so the contract under test is the round trip: filter by the answered
+    id and the picture it was asked about is what comes back. The name is the
+    Workflows screen's own for the card, so the chip and the card cannot drift.
+    """
+
+    def _carded(self, server, client) -> int:
+        alpha = _upload_one(client, "alpha.png", _recipe_png_bytes(FULL_GRAPH, (1, 2, 3)))
+        _card_picture(server, alpha, "key-alpha", CORE_SHARED)
+        return alpha
+
+    def _ids(self, client, query: str) -> set[int]:
+        r = client.get(f"{API}/pictures{query}")
+        assert r.status_code == 200, r.text
+        return {p["id"] for p in r.json()}
+
+    def test_a_carded_picture_round_trips_through_its_own_filter(self, env):
+        server, client, _pic_id = env
+        alpha = self._carded(server, client)
+
+        r = client.get(f"{API}/pictures/{alpha}/workflow")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["workflow_id"] == auto_workflow_id(CORE_SHARED, "")
+        assert body["name"], "the chip needs the screen's own name, not a guess"
+
+        # The whole contract the grid relies on: the filter built from the
+        # answer lists the picture it was asked about - and only it.
+        assert self._ids(client, f"?workflow={body['workflow_id']}") == {alpha}
+
+    def test_a_picture_with_no_workflow_answers_without_one(self, env):
+        server, client, _pic_id = env
+        # A plain photo carries no graph and no A1111 infotext, so its variant
+        # is on no card and it is in no workflow the hub knows: the honest
+        # answer is "none", not a made-up id the filter would match nothing by.
+        photo = _upload_one(client, "photo.png", _plain_png_bytes((5, 4, 3)))
+        r = client.get(f"{API}/pictures/{photo}/workflow")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"workflow_id": None, "name": None}
+
+    def test_a_scope_token_reads_only_its_own_pictures(self, env):
+        """BOLA in both directions: the in-scope picture answers, the other 403s.
+
+        Only alpha is carded: two FULL_GRAPH pictures share one structural hash
+        (and therefore one topology row), so carding a second one would rewrite
+        the first's core and move it out of the workflow this asserts on.
+        """
+        server, client, _pic_id = env
+        alpha = self._carded(server, client)
+        beta = _upload_one(client, "beta.png", _plain_png_bytes((9, 7, 5)))
+
+        r = client.post(f"{API}/picture_sets", json={"name": "Scope"})
+        set_id = r.json()["picture_set"]["id"]
+        assert client.post(f"{API}/picture_sets/{set_id}/members/{alpha}").status_code == 200
+        reader = self._reader(server, client, resource_type="picture_set", resource_id=set_id)
+
+        r = reader.get(f"{API}/pictures/{alpha}/workflow")
+        assert r.status_code == 200, r.text
+        assert r.json()["workflow_id"] == auto_workflow_id(CORE_SHARED, "")
+        assert reader.get(f"{API}/pictures/{beta}/workflow").status_code == 403
+
+    def _reader(self, server, client, **scope) -> TestClient:
+        r = client.post(
+            f"{API}/users/me/token",
+            json={"description": "picture workflow", "scope": "READ", **scope},
+        )
+        assert r.status_code == 200, r.text
+        reader = TestClient(server.api)
+        reader.headers.update({"Authorization": f"Bearer {r.json()['token']}"})
+        return reader
+
+    def test_an_unknown_picture_is_unknown(self, env):
+        server, client, _pic_id = env
+        assert client.get(f"{API}/pictures/{10**9}/workflow").status_code == 404
+
+    def test_the_route_is_declared_picture_scoped(self, env):
+        """A dead policy would let a scoped token probe ids it may not see."""
+        server, _client, _pic_id = env
+        key = ("GET", f"{API}/pictures/{{id}}/workflow")
+        assert key in api_endpoint_set(server.api)
+        policy = ROUTE_POLICIES[key]
+        assert policy.policy is AccessPolicy.PICTURE_SCOPED
+        assert policy.id_param == "id"
 
 
 class TestTheFieldsThatCannotBeRendered:
