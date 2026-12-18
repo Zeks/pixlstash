@@ -717,6 +717,30 @@
   right: var(--space-4);
 }
 
+/* The picture's creation date, top left of the stage. Not a control, so it
+   stays where the pointer is: no hover reveal - it rides with the chrome
+   alone, and takes the arrows' fill so it reads over any picture. */
+.lightbox-created-date {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--scrim-photo);
+  color: rgb(var(--v-theme-on-dark-surface));
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity var(--dur-2) var(--ease-standard);
+  z-index: var(--z-raised);
+}
+
+.lightbox-created-date.hidden {
+  opacity: 0;
+}
+
 /* The closed inspector's edge tab (34px) stands at the stage's right edge. */
 .lightbox-canvas--edge-tab .lightbox-nav-right {
   right: calc(var(--space-4) + 34px);

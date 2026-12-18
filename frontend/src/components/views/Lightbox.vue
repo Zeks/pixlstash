@@ -362,6 +362,15 @@
           @wheel.prevent="onCanvasWheel"
           @contextmenu="handleMediaContextMenu"
         >
+          <!-- The picture's creation date, top left of the stage. Part of the
+               chrome: it fades with a click and returns with the rest on
+               pointer activity. -->
+          <span
+            v-if="createdDateLabel"
+            class="lightbox-created-date"
+            :class="{ hidden: chromeHidden }"
+            >{{ createdDateLabel }}</span
+          >
           <div
             class="lightbox-media"
             :style="mediaTransformStyle"
@@ -1578,6 +1587,7 @@ import ViewBackButton from "../widgets/ViewBackButton.vue";
 import {
   applyStackBadgeTint,
   faceBoxColor,
+  formatUserDay,
   getStackColor,
   getStackColorIndexFromId,
   getStackHue,
@@ -2408,6 +2418,13 @@ const lightboxPluginParameters = ref({});
 // score/tags/description gating, and the panel lock notes.
 const lockedSetsStore = useLockedSetsStore();
 const userPrefsStore = useUserPrefsStore();
+// The creation date, top left of the stage: the day stamp in the clock the
+// user's date format names, without the time the Info tab already carries.
+const createdDateLabel = computed(() =>
+  image.value?.created_at
+    ? formatUserDay(image.value.created_at, userPrefsStore.dateFormat)
+    : "",
+);
 // The 2.0 checklist ticks a gesture when it is done for real (#2145).
 const isCurrentLocked = computed(() =>
   lockedSetsStore.isLocked(image.value?.id),
