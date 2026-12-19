@@ -4491,6 +4491,24 @@ async function deleteSelected(
     if (lightboxDelete.cancelled) return [];
     perfNav.mark("delete-preview-called", { n: idsToRemove.length });
     lightboxDelete.preview(idsToRemove);
+    // PERF-TEST: fire-and-forget. The preview has already advanced the
+    // lightbox; send the request and release the queue without waiting for
+    // this or the previous delete's response, so repeated deletes don't stack
+    // behind ~3s responses. Flip to false to restore.
+    if (PERF_TEST_LIGHTBOX_DETACH && !moveTo) {
+      perfNav.mark("delete-req-start", { chunk: 0, n: idsToRemove.length });
+      const tReq = performance.now();
+      deletePictures(idsToRemove, newOperationBatchId())
+        .then(() =>
+          perfNav.mark("delete-req-end", {
+            ms: Math.round(performance.now() - tReq),
+          }),
+        )
+        .catch((err) => {
+          console.error("Lightbox delete failed (perf test)", err);
+        });
+      return [...idsToRemove];
+    }
     const tQueue = performance.now();
     await lightboxDelete.previous;
     perfNav.mark("delete-queue-wait", {
@@ -4574,6 +4592,10 @@ async function deleteSelected(
     const stillHere = (id) =>
       moveTo ? !movedIds.has(String(id)) : skippedLocked.has(String(id));
     const removedIds = idsToRemove.filter((id) => !stillHere(id));
+    // PERF-TEST: a lightbox delete only touches the lightbox's own sequence
+    // (removePictures, called by the caller). No tile removal, no selection
+    // rewrite, no grid refetch, no sidebar refresh. Flip to false to restore.
+    if (PERF_TEST_LIGHTBOX_DETACH && lightboxDelete) return removedIds;
     // Keep the tiles mounted and greyed while the undo is still one click away,
     // and let the receipt's own clock decide when the grid closes the gap.
     // `markGhosted` declines when there is no undo window to hold them open for
@@ -9099,6 +9121,10 @@ function openLightboxSegmentDialog() {
 // and never queue auto-repeats or a second delete of the last visible picture.
 const pendingLightboxDeletes = new Set();
 let lightboxDeleteTail = Promise.resolve();
+
+// PERF-TEST: lightbox deletes are detached from the grid (see the early
+// return in deleteSelected's success path). Flip to false to restore.
+const PERF_TEST_LIGHTBOX_DETACH = true;
 
 /**
  * Delete the picture on screen and move on to the next one (#2346). The tile

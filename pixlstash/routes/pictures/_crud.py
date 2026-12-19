@@ -1114,6 +1114,7 @@ def register_routes(router, server):
         request: Request,
         id: str,
         smart_score: bool = Query(False),
+        tags: bool = Query(True),
     ):
         # colour_shares is outside metadata_fields (a raw JSON string there), but
         # this route serves it shaped, so it is loaded explicitly.
@@ -1129,8 +1130,12 @@ def register_routes(router, server):
         def fetch_image_only_tags(session: Session, pic_id: int):
             return session.exec(select(Tag).where(Tag.picture_id == pic_id)).all()
 
-        pic_tags = server.vault.db.run_immediate_read_task(
-            fetch_image_only_tags, pic.id
+        pic_tags = (
+            server.vault.db.run_immediate_read_task(
+                fetch_image_only_tags, pic.id
+            )
+            if tags
+            else []
         )
         pic_dict = safe_model_dict(pic)
         # `metadata_fields()` is every scalar column minus the blobs, so the raw

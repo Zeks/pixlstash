@@ -11,6 +11,11 @@ import { buildViewStateToken } from "../utils/viewFilterState";
 // window is a view change for the filmstrip.
 const LIGHTBOX_ONLY_QUERY = ["overlay", "from", "window", "pair", "rseed"];
 
+// PERF-TEST: the shared cursor is off - a picture shown in the detached
+// Lightbox no longer selects/scrolls the main grid (see handle()). Flip to
+// false to restore.
+const PERF_TEST_LIGHTBOX_DETACH = true;
+
 /** A route query without its lightbox keys: the view the grid shows. */
 export function viewQuery(query) {
   const rest = { ...(query || {}) };
@@ -171,17 +176,22 @@ export function useDetachedLightbox({
       return;
     }
     if (message.type === "here" && message.id != null) {
-      const ids = selectedImageIds.value || [];
-      if (ids.length === 1 && String(ids[0]) === String(message.id)) return;
-      // The selection the reveal made (a stack member selects its cover),
-      // read back: it is assigned synchronously. Only a reveal that selected
-      // something is recorded, so a picture not in this grid swallows nothing.
-      const before = selectedImageIds.value;
-      selectAndRevealPicture({ id: message.id });
-      selectedByCursor =
-        selectedImageIds.value !== before
-          ? ((selectedImageIds.value || [])[0] ?? null)
-          : null;
+      // PERF-TEST: the shared cursor is off - the Lightbox window's picture no
+      // longer selects or scrolls the main grid. Flip to false to restore.
+      if (!PERF_TEST_LIGHTBOX_DETACH) {
+        const ids = selectedImageIds.value || [];
+        if (ids.length === 1 && String(ids[0]) === String(message.id)) return;
+        // The selection the reveal made (a stack member selects its cover),
+        // read back: it is assigned synchronously. Only a reveal that selected
+        // something is recorded, so a picture not in this grid swallows nothing.
+        const before = selectedImageIds.value;
+        selectAndRevealPicture({ id: message.id });
+        selectedByCursor =
+          selectedImageIds.value !== before
+            ? ((selectedImageIds.value || [])[0] ?? null)
+            : null;
+      }
+      return;
     } else if (message.type === "attach" && message.state?.id != null) {
       openLightbox({ id: message.state.id });
       void restore(message.state);

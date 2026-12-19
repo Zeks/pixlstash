@@ -6894,6 +6894,15 @@ async function fetchComfyWorkflow(imageId) {
   }
 }
 
+// PERF-TEST: tag loading in the lightbox is switched off to measure its
+// effect on navigation speed. Flip to false (and revert the tagged call
+// sites) when the experiment is done.
+const PERF_TEST_NO_TAGS = true;
+// PERF-TEST: per-navigation analysis (faces, detections, metadata, recipe)
+// off too; only the image src, the neighbour preload and the filmstrip
+// thumbnails are allowed to load. Flip to false to restore.
+const PERF_TEST_NO_ANALYSIS = true;
+
 async function fetchLightboxMetadata(imageId) {
   if (!imageId || !backendUrl.value) return;
   const requestId = (metadataRequestId += 1);
@@ -6902,6 +6911,7 @@ async function fetchLightboxMetadata(imageId) {
   try {
     const data = await getPictureMetadata(imageId, {
       smartScore: true,
+      tags: !PERF_TEST_NO_TAGS,
     });
     perfNav.mark("meta-http", {
       id: imageId,
@@ -7373,10 +7383,20 @@ watch(
       stopVideoCopy();
       fullImageErrorSrc.value = "";
       scheduleLightboxDimsUpdate();
-      fetchFaceBboxes(newId);
-      fetchDetections(newId);
-      fetchLightboxMetadata(newId);
-      fetchComfyWorkflow(newId);
+      // PERF-TEST: per-navigation analysis off (faces, detections, metadata,
+      // recipe); the image src, the neighbour preload and the filmstrip
+      // thumbnails still load. Flip to false to restore.
+      if (PERF_TEST_NO_ANALYSIS) {
+        faceBboxes.value = [];
+        detectionBboxes.value = [];
+        comfyMetadata.value = null;
+        recipeTabShown.value = false;
+      } else {
+        fetchFaceBboxes(newId);
+        fetchDetections(newId);
+        fetchLightboxMetadata(newId);
+        fetchComfyWorkflow(newId);
+      }
       preloadAdjacentImages();
     } else {
       faceBboxes.value = [];

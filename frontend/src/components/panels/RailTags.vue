@@ -671,6 +671,10 @@ import KeyCap from "../widgets/KeyCap.vue";
 import Tooltip from "../widgets/Tooltip.vue";
 import { isImeKey } from "../../utils/keyboard";
 
+// PERF-TEST: per-picture tag reads (bulk fetch + predictions) are off to
+// measure their cost in the lightbox. Flip to false when done.
+const PERF_TEST_NO_TAGS = true;
+
 const props = defineProps({
   /** The pictures being tagged, in selection order. */
   ids: { type: Array, required: true },
@@ -1661,6 +1665,9 @@ watch(
     clearSelection();
     keptInSight.value = new Set();
     const read = () => {
+      // PERF-TEST: per-picture tag reads off, measuring their cost in the
+      // lightbox. Flip to `false` to restore.
+      if (PERF_TEST_NO_TAGS) return;
       fetchSelectedImageTags();
       fetchSelectedImagePredictions();
     };

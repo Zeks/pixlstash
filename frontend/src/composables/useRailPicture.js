@@ -90,7 +90,8 @@ export function useRailPicture(pictureId) {
     }
     if (id == null) return;
     const [meta, faceRows] = await Promise.all([
-      getPictureMetadata(id, { signal: mine.signal }).catch((e) => {
+      // PERF-TEST: no tags, measuring their cost in the lightbox.
+      getPictureMetadata(id, { tags: false, signal: mine.signal }).catch((e) => {
         if (!mine.signal.aborted) {
           console.warn(`Couldn't read picture ${id}'s details for the rail`, e);
         }

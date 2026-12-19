@@ -376,6 +376,8 @@ export async function searchPictures(text, { topN = 10000, query = "" } = {}) {
  * @param {Object} [options]
  * @param {boolean} [options.smartScore=false] - also compute the smart score,
  *   which is markedly more expensive than the plain read.
+ * @param {boolean} [options.tags=true] - include the picture's tags in the
+ *   read and answer; false skips the tag query server-side.
  * @param {string|number} [options.cacheBuster] - forces a fresh read past any
  *   HTTP cache; pass a changing value only when a stale answer is unacceptable.
  * @param {AbortSignal} [options.signal] - cancels the read when aborted.
@@ -383,10 +385,11 @@ export async function searchPictures(text, { topN = 10000, query = "" } = {}) {
  */
 export async function getPictureMetadata(
   id,
-  { smartScore = false, cacheBuster, signal } = {},
+  { smartScore = false, tags = true, cacheBuster, signal } = {},
 ) {
   const params = new URLSearchParams();
   if (smartScore) params.set("smart_score", "true");
+  if (tags === false) params.set("tags", "false");
   if (cacheBuster != null) params.set("cb", String(cacheBuster));
   const query = params.toString();
   const url = query

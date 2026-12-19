@@ -1,3 +1,5 @@
+import { useLightboxWindowStore } from "../stores/useLightboxWindowStore";
+
 // useGridRealtimeSync - owns the WebSocket → grid update decision table.
 //
 // App.vue keeps only the socket lifecycle (connect / reconnect / close /
@@ -26,6 +28,10 @@ const SUPPRESSED = "suppressed";
 const RELOAD = "reload";
 const DEFERRED = "deferred";
 const IGNORED = "ignored";
+
+// PERF-TEST: the detached Lightbox window deletes without touching this
+// window's grid (see handleMessage's early return). Flip to false to restore.
+const PERF_TEST_LIGHTBOX_DETACH = true;
 
 // Above this many ids, the per-id targeted-update loop (one /metadata +
 // thumbnail fetch each) becomes a fetch storm. A foreign-tab "set project on
@@ -842,6 +848,25 @@ export function useGridRealtimeSync(deps) {
     // reported bug, and it is why `restored` is a kind of its own rather than
     // the `added` the undo path used to send.
     const changeKind = resolveChangeKind(payload);
+    // PERF-TEST: a delete made in the detached Lightbox window arrives here as
+    // a foreign-UI removal (its own client id, source "ui"). While that window
+    // is live, drop it whole - tiles, selection, counter all stay put. Flip to
+    // false to restore.
+    if (PERF_TEST_LIGHTBOX_DETACH && changeKind === "removed") {
+      const lightboxWindow = useLightboxWindowStore();
+      const origin = payload?.origin_client_id;
+      if (
+        lightboxWindow.detached &&
+        lightboxWindow.live &&
+        origin &&
+        origin !== getMyClientId()
+      ) {
+        return {
+          action: SUPPRESSED,
+          reason: "perf-test-lightbox-window-removed",
+        };
+      }
+    }
     // A moved file changes the sidebar's Folders counts, which are read from
     // the stored paths, even where it changes nothing in the grid.
     const touchesSidebar =
