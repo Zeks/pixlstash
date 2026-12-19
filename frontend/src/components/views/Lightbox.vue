@@ -43,7 +43,7 @@
           icon="chevron-left"
           tooltip="Previous (←)"
           :disabled="!canStep"
-          @click.stop="showPrevImage"
+          @click.stop="onPrevClick"
         />
         <span class="lightbox-position num" aria-live="polite">{{
           positionLabel
@@ -52,7 +52,7 @@
           icon="chevron-right"
           tooltip="Next (→)"
           :disabled="!canStep"
-          @click.stop="showNextImage"
+          @click.stop="onNextClick"
         />
         <!-- Where this picture sits in its stack, arrows to step through it
              even while it is folded in the filmstrip, and the one-click way
@@ -488,6 +488,7 @@
                     aria-busy="true"
                     draggable="false"
                     @error="deletePreview = null"
+                    @load="onDeletePreviewLoad"
                   />
                   <div v-if="fullImageError" class="lightbox-image-error">
                     <v-icon size="64" color="grey-lighten-1"
@@ -1582,7 +1583,9 @@ import RailPicture from "../panels/RailPicture.vue";
 import Segmented from "../widgets/Segmented.vue";
 import VideoStoryboard from "../widgets/VideoStoryboard.vue";
 import { isDescriptionSentinel } from "../../utils/descriptions";
+import { backgroundWorkPaused } from "../../utils/backgroundWork";
 import { videoCopyNotice } from "../../utils/videoCopy";
+import { perfNav } from "../../utils/lightboxPerfTrace";
 import { FAVOURITE_KEY } from "../../stores/useFavouritesStore";
 import Tooltip from "../widgets/Tooltip.vue";
 import ViewBackButton from "../widgets/ViewBackButton.vue";
@@ -2205,6 +2208,7 @@ function setLightboxImageById(nextId) {
   let target = targetFromAll
     ? targetFromAll
     : filmstripImageById.value.get(nextIdKey);
+  let via = targetFromAll ? "list" : "filmstrip";
   if (!target && open.value) {
     // The picture did not exist when the lightbox opened, so it is in the live
     // grid list but not in the snapshot frozen on open - an in-app ComfyUI
@@ -2221,9 +2225,11 @@ function setLightboxImageById(nextId) {
     if (live) {
       captureFrozenAllImages();
       target = live;
+      via = "live";
     }
   }
   if (target) {
+    perfNav.move(currentId ?? null, nextId, { via });
     const existingTags = getTagList(image.value?.tags);
     const targetTags = getTagList(target.tags);
     const existingDescription = image.value?.description;
@@ -2285,6 +2291,7 @@ function setLightboxImageById(nextId) {
   } else {
     if (!image.value) {
       image.value = { id: nextId, tags: [] };
+      perfNav.move(null, nextId, { via: "bare" });
     }
     return;
   }
@@ -2658,6 +2665,8 @@ watch(open, (value) => {
     // Release the frozen navigation backbone so the next open re-snapshots the
     // current grid, and so closed-lightbox reads fall through to live allImages.
     frozenAllImages.value = null;
+    // The open cycle will never complete: drop it without a report.
+    perfNav.close();
     // The double-click marker is a reading aid for this session only.
     filmstripMarks.value = new Set();
     pluginMenuOpen.value = false;
@@ -3576,6 +3585,7 @@ function navigateLightboxImage(direction) {
 }
 
 function selectImageByIndex(idx) {
+  perfNav.setSource("filmstrip-click");
   const list = filmstripImages.value;
   if (!Array.isArray(list)) return;
   const target = list[idx];
@@ -3586,6 +3596,18 @@ function selectImageByIndex(idx) {
 
 function showNextImage() {
   return navigateLightboxImage(1);
+}
+
+// The toolbar's arrows: the key handler names the gesture itself, so the
+// clicks say so too (the perf trace's cycles are only as good as their
+// sources).
+function onPrevClick() {
+  perfNav.setSource("arrow-click");
+  return showPrevImage();
+}
+function onNextClick() {
+  perfNav.setSource("arrow-click");
+  return showNextImage();
 }
 
 // ── A delete moves on (#2346) ────────────────────────────────────────────
@@ -3645,9 +3667,23 @@ function deleteSuccessor(list, currentId, gone) {
 // Hide pending pictures only in navigation. The frozen rows and Undo history
 // change on confirmation, so a refusal simply reveals the original rows.
 function previewDelete(ids) {
+  perfNav.mark("preview-start", {
+    ids: [...(ids ?? [])],
+    onScreen: image.value?.id != null,
+  });
   if (!open.value) return;
   const gone = new Set(ids.map(String));
   const currentId = String(image.value?.id);
+  if (gone.has(currentId)) {
+    // The picture on screen is going away: orphan whatever it still has in
+    // flight. A bumped counter makes each answer ignore itself when it lands,
+    // so its parse-and-check runs in a few microseconds instead of reaching for
+    // the state of the picture that replaced it.
+    metadataRequestId += 1;
+    faceBboxesRequestId += 1;
+    detectionBboxesRequestId += 1;
+    comfyWorkflowRequestId += 1;
+  }
   const target = gone.has(currentId)
     ? deleteSuccessor(filmstripImages.value, currentId, gone)
     : null;
@@ -3665,6 +3701,11 @@ function previewDelete(ids) {
   if (target) {
     deletePreview.value = src ? { id, src, from: currentId } : null;
     setLightboxImageById(target.id);
+    perfNav.mark("preview-nav", {
+      to: target.id,
+      from: target.from,
+      src: !!src,
+    });
     playArrival(target.from);
     void ensureLightboxFilmstripForImage();
   }
@@ -3686,6 +3727,7 @@ function previewDelete(ids) {
  * @returns {boolean} false when nothing is left to show; the caller closes.
  */
 function removePictures(ids) {
+  perfNav.mark("confirm-start", { ids: [...(ids ?? [])] });
   const gone = new Set((ids ?? []).map(String));
   if (!gone.size) return true;
   filmstripPicks.value = filmstripPicks.value.filter((id) => !gone.has(id));
@@ -3742,8 +3784,12 @@ function removePictures(ids) {
   }
   lightboxStackSignatures.value = signatures;
 
-  if (stays) return true;
+  if (stays) {
+    perfNav.mark("confirm-stays", {});
+    return true;
+  }
   setLightboxImageById(target.id);
+  perfNav.mark("confirm-nav", { to: target.id, from: target.from });
   playArrival(target.from);
   void ensureLightboxFilmstripForImage();
   return true;
@@ -4115,9 +4161,11 @@ function handleKeydown(e) {
   } else if (["ArrowLeft", "Left", "ArrowUp", "Up"].includes(e.key)) {
     // As with the chrome hidden: no native scroll on top of the step.
     e.preventDefault();
+    perfNav.setSource("arrow-key");
     showPrevImage();
   } else if (["ArrowRight", "Right", "ArrowDown", "Down"].includes(e.key)) {
     e.preventDefault();
+    perfNav.setSource("arrow-key");
     showNextImage();
   } else if (
     (e.key === "Delete" ||
@@ -4133,6 +4181,9 @@ function handleKeydown(e) {
     // delete at a time, never a repeat in the Scrapheap).
     if (!isReadOnly.value && image.value?.id != null) {
       e.preventDefault();
+      perfNav.setSource(
+        e.key === "x" || e.key === "X" ? "key-x" : "key-delete",
+      );
       emit("delete-picture", image.value, { repeat: e.repeat });
     }
   } else if ((e.key === "z" || e.key === "Z") && !e.ctrlKey && !e.metaKey) {
@@ -6452,7 +6503,10 @@ function deleteFromFilmstripMenu() {
   filmstripMenu.value = null;
   // The thumb it was opened on may be about to go.
   lightboxCanvasRef.value?.focus?.();
-  if (ids.length) emit("delete-picture", null, { ids });
+  if (ids.length) {
+    perfNav.setSource("menu-delete");
+    emit("delete-picture", null, { ids });
+  }
 }
 
 // "Delete unrated" on a stacked thumb: the stack's members carrying no stars
@@ -6492,6 +6546,7 @@ async function deleteUnratedFromFilmstripMenu() {
     });
     return;
   }
+  perfNav.setSource("menu-delete");
   emit("delete-picture", null, {
     ids: unrated.map((member) => member.id),
     exactIds: true,
@@ -6585,6 +6640,15 @@ function mediaEventSrc(event) {
 function handleFullImageLoad(event) {
   // Ignore a late event from the element replaced by a reactive src change.
   if (mediaEventSrc(event) !== fullImageSrc.value) return;
+  // The full image is on screen: the cycle's finish line, with how the
+  // browser actually delivered it (cache or network, and the bytes).
+  perfNav.load(String(image.value?.id ?? ""), {
+    natural: [
+      event.target?.naturalWidth ?? null,
+      event.target?.naturalHeight ?? null,
+    ],
+    res: perfNav.res(fullImageSrc.value),
+  });
   fullImageErrorSrc.value = "";
   // The full image painted: the delete preview's thumbnail, which stood on
   // top of it, is retired by THIS event - the confirm may already have come,
@@ -6602,9 +6666,18 @@ function handleFullImageLoad(event) {
   preloadAdjacentImages();
 }
 
+// The blurred preview's own thumb: when the enlarged thumbnail paints, before
+// the full image does.
+function onDeletePreviewLoad() {
+  perfNav.mark("preview-thumb-loaded", { id: deletePreview.value?.id });
+}
+
 function handleFullImageError(event) {
   const failedSrc = mediaEventSrc(event);
   if (!failedSrc || failedSrc !== fullImageSrc.value) return;
+  perfNav.error(String(image.value?.id ?? ""), {
+    res: perfNav.res(failedSrc),
+  });
   console.warn("Full image load error for", event?.target?.src || failedSrc);
   fullImageErrorSrc.value = failedSrc;
   // The full image will not paint: retire the preview standing on top of the
@@ -6782,6 +6855,9 @@ let comfyWorkflowRequestId = 0;
 
 async function fetchComfyWorkflow(imageId) {
   if (!imageId || !backendUrl.value) return;
+  // Diagnostic "Pause background work": the recipe read is side content, not
+  // the picture - skip it so a switch is measured with nothing else in flight.
+  if (backgroundWorkPaused.value) return;
   // Cleared before the request, not after it. This component is not rebuilt as
   // the lightbox walks the filmstrip, so leaving the last picture's recipe in
   // place means the Recipe tab reads picture N-1's prompt, models and seed
@@ -6790,8 +6866,14 @@ async function fetchComfyWorkflow(imageId) {
   comfyMetadata.value = null;
   const requestId = (comfyWorkflowRequestId += 1);
   const requestedImageId = imageId;
+  const t0 = performance.now();
+  perfNav.mark("recipe-start", { id: imageId });
   try {
     const data = await getPictureRecipe(imageId, { preflight: false });
+    perfNav.mark("recipe-http", {
+      id: imageId,
+      ms: Math.round(performance.now() - t0),
+    });
     if (comfyWorkflowRequestId !== requestId) return;
     if (!image.value || image.value.id !== requestedImageId) {
       // The picture went away under the read. `comfyMetadata` was cleared
@@ -6815,9 +6897,15 @@ async function fetchComfyWorkflow(imageId) {
 async function fetchLightboxMetadata(imageId) {
   if (!imageId || !backendUrl.value) return;
   const requestId = (metadataRequestId += 1);
+  const t0 = performance.now();
+  perfNav.mark("meta-start", { id: imageId });
   try {
     const data = await getPictureMetadata(imageId, {
       smartScore: true,
+    });
+    perfNav.mark("meta-http", {
+      id: imageId,
+      ms: Math.round(performance.now() - t0),
     });
     if (metadataRequestId !== requestId) return;
     if (!image.value || image.value.id !== imageId) return;
@@ -6880,6 +6968,7 @@ async function fetchLightboxMetadata(imageId) {
       merged.metadata = { ...currentMeta, ...dataMeta };
     }
     image.value = merged;
+    perfNav.mark("meta-merged", { id: imageId });
     // Carry the orientation into the snapshot frozen on open as well. Every
     // re-resolve of the picture reads that snapshot - the grid's list refresh
     // after a rotate, and moving to a neighbour and back - so a stale entry
@@ -6911,10 +7000,20 @@ async function fetchFaceBboxes(imageId) {
     faceBboxes.value = [];
     return;
   }
+  if (backgroundWorkPaused.value) {
+    faceBboxes.value = [];
+    return;
+  }
   const requestId = (faceBboxesRequestId += 1);
   const requestedImageId = imageId;
+  const t0 = performance.now();
+  perfNav.mark("faces-start", { id: imageId });
   try {
     const faces = await listPictureFaces(imageId);
+    perfNav.mark("faces-http", {
+      id: imageId,
+      ms: Math.round(performance.now() - t0),
+    });
     if (faceBboxesRequestId !== requestId) return;
     if (!image.value || image.value.id !== requestedImageId) return;
     const faceArray = Array.isArray(faces) ? faces : faces.faces;
@@ -6961,10 +7060,20 @@ async function fetchDetections(imageId) {
     detectionBboxes.value = [];
     return;
   }
+  if (backgroundWorkPaused.value) {
+    detectionBboxes.value = [];
+    return;
+  }
   const requestId = (detectionBboxesRequestId += 1);
   const requestedImageId = imageId;
+  const t0 = performance.now();
+  perfNav.mark("detections-start", { id: imageId });
   try {
     const rows = await listPictureDetections(imageId);
+    perfNav.mark("detections-http", {
+      id: imageId,
+      ms: Math.round(performance.now() - t0),
+    });
     if (detectionBboxesRequestId !== requestId) return;
     if (!image.value || image.value.id !== requestedImageId) return;
     // The endpoint returns a bare array of detection rows.
@@ -7185,6 +7294,7 @@ function preloadAdjacentImages() {
     (img) => img?.id != null && String(img.id) === String(currentId),
   );
   if (at === -1) return;
+  const requested = [];
   // Nearest first: the clicks land nearest.
   for (let offset = 1; offset <= NEIGHBOR_PREFETCH_RADIUS; offset += 1) {
     for (const idx of [at + offset, at - offset]) {
@@ -7200,12 +7310,36 @@ function preloadAdjacentImages() {
         preloadProbes.length = 0;
       }
       preloadedFullImageUrls.add(url);
+      const t0 = performance.now();
       const probe = new Image();
+      probe.addEventListener("load", () => {
+        perfNav.mark("preload-end", {
+          id: img.id,
+          ms: Math.round(performance.now() - t0),
+          res: perfNav.res(url),
+        });
+      });
+      probe.addEventListener("error", () => {
+        perfNav.mark("preload-error", { id: img.id });
+      });
       probe.src = url;
       preloadProbes.push(probe);
+      requested.push(img.id);
     }
   }
+  if (requested.length) perfNav.mark("preload-start", { ids: requested });
 }
+
+// Where the <img>'s src pointed, and whether the URL was already warmed by a
+// neighbour prefetch: the split between "instant from cache" and "a network
+// round trip" in every cycle's src→load gap.
+watch(fullImageSrc, (url) => {
+  perfNav.mark("src-set", {
+    id: image.value?.id,
+    url,
+    preloaded: url ? preloadedFullImageUrls.has(url) : false,
+  });
+});
 
 const comfyMetadata = ref(null);
 
@@ -7222,6 +7356,7 @@ watch(
   () => image.value?.id,
   (newId) => {
     if (newId) {
+      perfNav.mark("id-changed", { to: newId });
       // The reader moved to a different picture: unless the keep-zoom tick
       // stands (the shared surface's behavior), the new picture opens fitted
       // - the previous picture's zoom is not a property of this one.

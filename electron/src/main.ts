@@ -14,7 +14,7 @@ import {
   Tray,
 } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir, networkInterfaces } from 'node:os';
@@ -297,6 +297,24 @@ function saveWindowState(win: BrowserWindow): void {
  * draws the same title bar), filling the display the main window is not on,
  * or at the main window's size and place when there is only one display.
  */
+/**
+ * Copies the renderer's `[lightbox-perf]` lines to the app's logs folder for
+ * the duration of the lightbox-navigation measurement (they would otherwise
+ * only reach DevTools, which the desktop window does not leave open). The
+ * frontend tracer prints one console.log per finished navigation cycle.
+ */
+function forwardPerfConsole(contents: Electron.WebContents): void {
+  const path = join(app.getPath('logs'), 'lightbox-perf.log');
+  contents.on('console-message', (_e, _level, message) => {
+    if (!message.includes('[lightbox-perf]')) return;
+    try {
+      appendFileSync(path, `[${new Date().toISOString()}] ${message}\n`);
+    } catch {
+      /* a log that cannot be written must not take the app down */
+    }
+  });
+}
+
 function lightboxWindowOptions(): Electron.BrowserWindowConstructorOptions {
   const bounds = mainWindow
     ? lightboxWindowBounds(
@@ -370,6 +388,7 @@ function createMainWindow(): void {
     mainWindow.setIcon(APP_ICON);
   }
   if (size.maximized) mainWindow.maximize();
+  forwardPerfConsole(mainWindow.webContents);
   mainWindow.loadFile(join(__dirname, 'renderer', 'index.html'));
   // With a tray available, closing the window hides it instead of quitting so
   // the backend (and any remote server) keeps running. A real quit goes through
@@ -435,6 +454,8 @@ function createMainWindow(): void {
     if (frameName === 'pixlstash-lightbox') {
       lightboxWindows.add(child);
       child.on('closed', () => lightboxWindows.delete(child));
+      // The navigation is measured in THIS window, not the main one.
+      forwardPerfConsole(child.webContents);
     }
     child.webContents.setWindowOpenHandler(openHandler);
     child.webContents.on('will-navigate', guardNavigation);

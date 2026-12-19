@@ -14,3 +14,15 @@ import { unwrap } from "../utils/unwrap";
 export async function getWorkerProgress() {
   return unwrap(apiClient.get("/workers/progress"));
 }
+
+/**
+ * The title bar's "Pause background work" switch (diagnostic). Pausing holds
+ * the server's work planner (no finder submits new work) and asks whatever it
+ * queued or is running to stop; resuming releases the hold.
+ * @param {boolean} paused
+ */
+export async function setBackgroundWorkPaused(paused) {
+  return unwrap(
+    apiClient.post(paused ? "/workers/background/pause" : "/workers/background/resume"),
+  );
+}

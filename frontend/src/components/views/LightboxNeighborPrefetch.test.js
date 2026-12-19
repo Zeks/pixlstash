@@ -66,6 +66,11 @@ class MockImage {
   get src() {
     return this._src;
   }
+  // The production code listens for the probe's load/error to time the warm-up
+  // and read its delivery. jsdom fires none of those, so no-ops keep the tests
+  // focused on which URLs are requested.
+  addEventListener() {}
+  removeEventListener() {}
 }
 
 const url = (id) => `http://test/pictures/${id}.png`;

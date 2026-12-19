@@ -243,6 +243,14 @@ ROUTE_POLICIES: dict[tuple[str, str], RoutePolicy] = {
     ),
     ("GET", "/api/v1/session/context"): RoutePolicy(_ANY),
     ("GET", "/api/v1/workers/progress"): RoutePolicy(_ANY),
+    ("POST", "/api/v1/workers/background/pause"): RoutePolicy(
+        _OWNER,
+        justification="The title bar's diagnostic pause switch: holds the work planner and stops queued/running background tasks; POST blocked for READ tokens; owner only",
+    ),
+    ("POST", "/api/v1/workers/background/resume"): RoutePolicy(
+        _OWNER,
+        justification="The title bar's diagnostic pause switch: releases the work planner's hold; POST blocked for READ tokens; owner only",
+    ),
     # ── resources.py (VRAM arbitration and the GPU picker) ─────────────────
     ("POST", "/api/v1/resources/leases/{lease_id}/run-anyway"): RoutePolicy(
         _OWNER,

@@ -436,6 +436,11 @@ class WorkPlanner:
             self._holds.pop(owner, None)
         self._wake.set()
 
+    def is_held_by(self, owner: str) -> bool:
+        """True while *owner* holds the planner (the diagnostic pause does)."""
+        with self._lock:
+            return owner in self._holds
+
     def _held_for(self) -> float:
         """Seconds left on the longest hold; zero or negative when not held.
 

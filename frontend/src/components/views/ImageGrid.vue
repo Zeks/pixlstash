@@ -1362,6 +1362,7 @@ import { usePublishTransientProgress } from "../../composables/usePublishTransie
 import { useReviewSessionsStore } from "../../stores/useReviewSessionsStore";
 import { useLockedSetsStore } from "../../stores/useLockedSetsStore";
 import { useHiddenSetsStore } from "../../stores/useHiddenSetsStore";
+import { perfNav } from "../../utils/lightboxPerfTrace";
 import { useRunDialogStore } from "../../stores/useRunDialogStore";
 import { useNewBatchStore } from "../../stores/useNewBatchStore";
 import { useScrapheapRetentionStore } from "../../stores/useScrapheapRetentionStore";
@@ -4488,8 +4489,13 @@ async function deleteSelected(
   // The lightbox can advance once stack membership and local locks are known.
   if (lightboxDelete) {
     if (lightboxDelete.cancelled) return [];
+    perfNav.mark("delete-preview-called", { n: idsToRemove.length });
     lightboxDelete.preview(idsToRemove);
+    const tQueue = performance.now();
     await lightboxDelete.previous;
+    perfNav.mark("delete-queue-wait", {
+      ms: Math.round(performance.now() - tQueue),
+    });
     if (lightboxDelete.cancelled) return [];
   }
 
@@ -4522,9 +4528,17 @@ async function deleteSelected(
     const batchId = newOperationBatchId();
     for (let i = 0; i < idsToRemove.length; i += BULK_DELETE_CHUNK) {
       chunk = idsToRemove.slice(i, i + BULK_DELETE_CHUNK);
+      perfNav.mark("delete-req-start", {
+        chunk: i / BULK_DELETE_CHUNK,
+        n: chunk.length,
+      });
+      const tReq = performance.now();
       const resp = moveTo
         ? await movePicturesToLibrary(chunk, moveTo.uuid, batchId)
         : await deletePictures(chunk, batchId);
+      perfNav.mark("delete-req-end", {
+        ms: Math.round(performance.now() - tReq),
+      });
       if (lightboxDelete?.cancelled) return [];
       const skipped = resp?.skipped_locked;
       if (Array.isArray(skipped)) {

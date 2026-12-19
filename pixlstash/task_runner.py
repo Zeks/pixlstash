@@ -304,6 +304,29 @@ class TaskRunner:
             )
         return stopped
 
+    def ask_running_to_stop(self) -> int:
+        """Ask every running task to stop; the number asked.
+
+        Unlike ``stop_running_tasks`` it does not wait: the caller wants the
+        work to end at its own next boundary, and a pause is not a handle on
+        it. Interactive tasks are asked too - a pause means a pause.
+        """
+        with self._active_task_lock:
+            running = list(self._active_tasks.values())
+        asked = 0
+        for task in running:
+            try:
+                task.on_cancel()
+                asked += 1
+            except Exception as exc:
+                logger.warning(
+                    "Task %s (%s) cancel hook failed while stopping: %s",
+                    task.id,
+                    task.type,
+                    exc,
+                )
+        return asked
+
     def wait_for_gpu_idle(self, timeout_s: float = 60.0) -> bool:
         """Block until no GPU task runs, interactive ones included; True if so.
 

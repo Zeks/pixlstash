@@ -1276,7 +1276,54 @@ def create_router(server) -> APIRouter:
                 if server.auth.is_unscoped_owner_request(request)
                 else None
             ),
+            # The title bar's "Pause background work" switch: in memory only,
+            # a restart unpauses, so the button can read its true state.
+            "background_paused": (
+                server.vault._work_planner is not None
+                and server.vault._work_planner.is_held_by(_BACKGROUND_PAUSE_OWNER)
+            ),
         }
+
+    # The title bar's "Pause background work" switch (a diagnostic): while on,
+    # the planner holds itself so no finder submits new work, and whatever was
+    # queued or running was asked to stop when the switch came on.
+    _BACKGROUND_PAUSE_OWNER = "background-work-pause"
+
+    @router.post(
+        "/workers/background/pause",
+        summary="Pause background work (diagnostic)",
+        description=(
+            "Holds the work planner - no finder submits new work - and asks "
+            "every queued or running background task to stop. In memory only; "
+            "a restart unpauses. `background_paused` on GET /workers/progress "
+            "says the true state."
+        ),
+    )
+    def pause_background_work(request: Request):
+        _ensure_secure_when_required(request)
+        server.auth.require_user_id(request)
+        vault = server.vault
+        if vault._work_planner is not None:
+            vault._work_planner.hold(_BACKGROUND_PAUSE_OWNER, None)
+        runner = vault._task_runner
+        if runner is not None:
+            runner.cancel_pending_tasks()
+            runner.ask_running_to_stop()
+        logger.info("Background work paused by the owner")
+        return {"status": "success", "paused": True}
+
+    @router.post(
+        "/workers/background/resume",
+        summary="Resume background work (diagnostic)",
+        description="Releases the planner's hold; the finders pick the work back up.",
+    )
+    def resume_background_work(request: Request):
+        _ensure_secure_when_required(request)
+        server.auth.require_user_id(request)
+        if server.vault._work_planner is not None:
+            server.vault._work_planner.release(_BACKGROUND_PAUSE_OWNER)
+        logger.info("Background work resumed by the owner")
+        return {"status": "success", "paused": False}
 
     @router.get(
         "/server-config/watch-folders",

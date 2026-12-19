@@ -26,6 +26,8 @@ import { useTasksStore } from "../stores/useTasksStore";
 import { useUserPrefsStore } from "../stores/useUserPrefsStore";
 import { useLightboxWindowStore } from "../stores/useLightboxWindowStore";
 import { isReadOnly } from "../utils/apiClient";
+import { backgroundWorkPaused } from "../utils/backgroundWork";
+import { setBackgroundWorkPaused } from "../api/workers";
 import TitleBarLibraryPicker from "./TitleBarLibraryPicker.vue";
 import TitleBarTasks from "./TitleBarTasks.vue";
 import ProgressOverlay from "./widgets/ProgressOverlay.vue";
@@ -287,6 +289,21 @@ const telemetryIndicatorTitle = computed(() => {
   return `Sending ${active.join(", ")} and ${last}`;
 });
 
+// The diagnostic "Pause background work" switch: flips the ref that skips the
+// client-side side reads, and tells the backend to hold the work planner and
+// stop whatever it queued or is running. A failed POST (read-only session)
+// reverts the icon, since the hold would only half-exist.
+async function togglePauseBackground() {
+  const next = !backgroundWorkPaused.value;
+  backgroundWorkPaused.value = next;
+  try {
+    await setBackgroundWorkPaused(next);
+  } catch (error) {
+    console.warn("Toggling background work pause failed:", error);
+    backgroundWorkPaused.value = !next;
+  }
+}
+
 const minimize = () => desktop?.windowMinimize?.();
 const toggleMaximize = () => desktop?.windowToggleMaximize?.();
 const close = () => desktop?.windowClose?.();
@@ -494,6 +511,22 @@ const close = () => desktop?.windowClose?.();
           ><template v-if="!narrow" #default>Guide</template></AppBarButton
         >
       </RouterLink>
+      <!-- Diagnostic: pause the background refetches that ride on deletes and
+           navigation (score re-reads, lightbox faces/detections/recipe) so a
+           switch can be measured with nothing else in flight. -->
+      <AppBarButton
+        v-if="!slim && !isReadOnly"
+        :icon="backgroundWorkPaused ? 'play' : 'pause-octagon'"
+        :icon-size="18"
+        :active="backgroundWorkPaused"
+        :tooltip="
+          backgroundWorkPaused
+            ? 'Background work paused (diagnostic) - click to resume'
+            : 'Pause background work (diagnostic): score/tag re-reads and lightbox side reads'
+        "
+        data-testid="titlebar-pause-background"
+        @click="togglePauseBackground"
+      />
       <AppBarButton
         v-if="!slim"
         class="titlebar-settings"

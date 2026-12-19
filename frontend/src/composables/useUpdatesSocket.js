@@ -8,6 +8,7 @@ import {
   toBackendWebSocketUrl,
 } from "../utils/apiClient";
 import { useGridRealtimeSync } from "./useGridRealtimeSync";
+import { backgroundWorkPaused } from "../utils/backgroundWork";
 import { useWsStore } from "../stores/useWsStore";
 import { useGridStore } from "../stores/useGridStore";
 import { useSortStore } from "../stores/useSortStore";
@@ -299,17 +300,28 @@ export function useUpdatesSocket({
   // Imperative grid API surface used by the realtime-sync composable. Each method
   // delegates to the ImageGrid template-ref's defineExpose'd methods (Tier-3
   // imperative API), no-oping safely if the grid isn't mounted yet.
+  // Diagnostic "Pause background work" (titlebar): while on, the per-card
+  // refetches the websocket triggers are skipped, so a delete or a navigation
+  // is measured with nothing else in flight. Structural moves (insert/remove)
+  // are the delete's own work and stay live.
+  const refetch = (fn, ...args) => {
+    if (backgroundWorkPaused.value) return;
+    fn?.(...args);
+  };
   const gridApi = {
     insertGridImagesById: (ids, options) =>
       gridContainer.value?.insertGridImagesById?.(ids, options),
-    refreshGridImage: (id) => gridContainer.value?.refreshGridImage?.(id),
-    refreshStackFacets: (ids) => gridContainer.value?.refreshStackFacets?.(ids),
-    refreshSetIds: (ids) => gridContainer.value?.refreshSetIds?.(ids),
-    applyRotatedCards: (ids) => gridContainer.value?.applyRotatedCards?.(ids),
+    refreshGridImage: (id) =>
+      refetch(gridContainer.value?.refreshGridImage, id),
+    refreshStackFacets: (ids) =>
+      refetch(gridContainer.value?.refreshStackFacets, ids),
+    refreshSetIds: (ids) => refetch(gridContainer.value?.refreshSetIds, ids),
+    applyRotatedCards: (ids) =>
+      refetch(gridContainer.value?.applyRotatedCards, ids),
     hasPendingGridImages: () =>
       gridContainer.value?.hasPendingGridImages?.() === true,
     refreshSmartScoreForImage: (id) =>
-      gridContainer.value?.refreshSmartScoreForImage?.(id),
+      refetch(gridContainer.value?.refreshSmartScoreForImage, id),
     refetchInPlace: () => gridContainer.value?.refetchInPlace?.(),
     removeImagesById: (ids) => gridContainer.value?.removeImagesById?.(ids),
     isImagesLoading: () => gridContainer.value?.isImagesLoading?.() ?? false,
